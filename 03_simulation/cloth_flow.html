@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;display:flex;justify-content:center;padding:40px}
+.diagram{max-width:1050px;width:100%}
+h1{text-align:center;color:#58a6ff;margin-bottom:6px;font-size:1.3em}
+.subtitle{text-align:center;color:#8b949e;margin-bottom:28px;font-size:.85em}
+.section{margin-bottom:24px;background:#161b22;border-radius:8px;overflow:hidden}
+.sh{padding:12px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.95em;color:#f0f6fc}
+.sb{padding:16px 18px}
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+.callout{margin-top:10px;padding:10px 14px;border-radius:6px;font-size:.82em;line-height:1.6}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+.callout.warn{background:#2d1a1a;border-left:3px solid #f85149}
+.viz{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center;margin:10px 0}
+.box{padding:8px 14px;border-radius:8px;text-align:center;font-weight:700;font-size:.82em;color:#fff;min-width:80px}
+.pin{background:#3d1e1e;border:2px solid #f85149}
+.spring{background:#1a3a2a;border:2px solid #3fb950}
+.atom{background:#3d2e0a;border:2px solid #d2991d}
+.vram{background:#2d1a4a;border:2px solid #bc8cff}
+.vlabel{font-size:.68em;color:#8b949e;display:block;margin-top:3px}
+.arrow{color:#8b949e;font-weight:700;font-size:1.3em}
+.pipe{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:14px 0}
+.pipe-step{padding:10px 16px;border-radius:8px;text-align:center;font-weight:700;font-size:.82em}
+.grid-demo{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-width:260px;margin:0 auto}
+.gcell{width:50px;height:50px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.7em}
+.gfree{background:#1a3a2a;border:1px solid #3fb950;color:#3fb950}
+.gpin{background:#3d1e1e;border:2px solid #f85149;color:#f85149}
+.spring-viz{max-width:260px;margin:0 auto}
+.legend{display:flex;gap:20px;margin:20px 0 0;flex-wrap:wrap;justify-content:center}
+.legend span{display:flex;align-items:center;gap:6px;font-size:.75em;color:#8b949e}
+.swatch{width:12px;height:12px;border-radius:3px}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>03_simulation — 弹簧-质点布料</h1>
+<div class="subtitle">03_cloth.py · 10×10 网格，534 根弹簧，atomic_add 力累加</div>
+
+<!-- Grid topology -->
+<div class="section">
+<div class="sh">布料拓扑 — 100 个粒子 + 3 种弹簧</div>
+<div class="sb">
+<div style="display:flex;gap:30px;flex-wrap:wrap;align-items:flex-start">
+<div style="flex:1;min-width:260px">
+  <div style="font-weight:700;color:#f0f6fc;margin-bottom:10px;font-size:.85em">粒子网格（10×10）</div>
+  <div class="grid-demo">
+    <div class="gcell gpin">🔒</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gpin">🔒</div>
+    <div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div>
+    <div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div>
+    <div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div><div class="gcell gfree">⬤</div>
+  </div>
+  <div style="margin-top:8px;font-size:.75em;color:#8b949e">
+    <span style="color:#f85149">🔒</span> 固定角（pinned）&nbsp;&nbsp;
+    <span style="color:#3fb950">⬤</span> 自由粒子
+  </div>
+</div>
+<div style="flex:1;min-width:250px">
+  <div style="font-weight:700;color:#f0f6fc;margin-bottom:10px;font-size:.85em">3 种弹簧连接</div>
+  <div style="font-size:.8em;line-height:2">
+    <div style="color:#58a6ff">━━ 结构弹簧（水平+垂直）</div>
+    <div style="color:#bc8cff">╲╱ 剪切弹簧（对角线）</div>
+    <div style="color:#3fb950">━━━ 弯曲弹簧（隔一个粒子）</div>
+  </div>
+  <div style="margin-top:12px;font-size:.82em;color:#8b949e">
+    每个粒子连 6~8 根弹簧<br>
+    共 534 根弹簧 = 534 个 GPU 线程<br>
+    同时计算 + 同时写回力
+  </div>
+</div>
+</div>
+</div></div>
+
+<!-- Per-frame pipeline -->
+<div class="section">
+<div class="sh">每帧的执行流水线</div>
+<div class="sb">
+<div class="highlight-box" style="background:#0d1117;border:2px solid #3fb950;padding:14px;border-radius:8px">
+<div class="pipe">
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    ① clear_forces<br><span style="font-size:.7em;color:#8b949e">100 线程<br>全清零</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#3d2e0a;border:2px solid #d2991d">
+    ② apply_spring_forces<br><span style="font-size:.7em;color:#8b949e">534 线程<br>atomic_add 累加</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#1a3a2a;border:2px solid #3fb950">
+    ③ integrate_cloth<br><span style="font-size:.7em;color:#8b949e">100 线程<br>F=ma 更新</span>
+  </div>
+</div>
+</div>
+</div></div>
+
+<!-- atomic_add critical section -->
+<div class="section">
+<div class="sh">⭐ 关键：为什么必须用 atomic_add？</div>
+<div class="sb">
+<div style="text-align:center;margin-bottom:12px;font-size:.85em;color:#f0f6fc">
+  粒子 5 连着 6 根弹簧 → 6 个线程同时往 <code>forces[5]</code> 写
+</div>
+<div class="viz">
+  <div class="box spring">弹簧 A<br>(线程 0)<br>f=1.2</div>
+  <div class="box spring">弹簧 B<br>(线程 15)<br>f=-0.8</div>
+  <div class="box spring">弹簧 C<br>(线程 42)<br>f=2.1</div>
+  <div class="box spring">弹簧 D<br>(线程 78)<br>f=-1.5</div>
+  <div class="box spring">弹簧 E<br>(线程 103)<br>f=0.3</div>
+  <div class="box spring">弹簧 F<br>(线程 200)<br>f=-0.9</div>
+</div>
+<div style="text-align:center;margin:12px 0">
+  <span style="font-size:1.2em">↓</span>
+  <span style="margin-left:6px;font-size:.85em">6 个线程同时执行</span>
+</div>
+<div style="display:flex;gap:20px;flex-wrap:wrap">
+<div style="flex:1;min-width:220px;padding:12px;background:#2d1a1a;border-radius:8px;border:2px solid #f85149">
+  <div style="font-weight:700;color:#f85149;margin-bottom:6px">❌ 不用 atomic</div>
+  <code style="font-size:.8em">forces[i] += f</code>
+  <div style="font-size:.78em;color:#8b949e;margin-top:6px">
+    线程 A 读 forces[5]=0<br>
+    线程 B 读 forces[5]=0 ← 没看到 A 的写入!<br>
+    最终 forces[5] 只保留了最后一个线程的值<br>
+    丢失了 5 个弹簧的力
+  </div>
+</div>
+<div style="flex:1;min-width:220px;padding:12px;background:#14281a;border-radius:8px;border:2px solid #3fb950">
+  <div style="font-weight:700;color:#3fb950;margin-bottom:6px">✅ 用 atomic_add</div>
+  <code style="font-size:.8em">wp.atomic_add(forces,i,f)</code>
+  <div style="font-size:.78em;color:#8b949e;margin-top:6px">
+    硬件锁住 forces[5] 的内存地址<br>
+    线程 A 写完，线程 B 才能读<br>
+    最终 forces[5] = 所有 6 根弹簧力的和
+  </div>
+</div>
+</div>
+<div class="callout warn" style="margin-top:14px">
+  atomic_add 有串行化代价。但这里 100 个粒子各有不同的 <code>forces[i]</code>，只有同一个粒子连多根弹簧时才冲突——冲突概率低，实际影响很小。
+</div>
+</div></div>
+
+<!-- Integration -->
+<div class="section">
+<div class="sh">积分内核 — pinned 粒子跳过</div>
+<div class="sb">
+<div class="viz">
+  <div class="box vram">forces[i]<br>（已累加完）</div>
+  <div class="arrow">+</div>
+  <div class="box vram">gravity×mass</div>
+  <div class="arrow">→</div>
+  <div style="text-align:center">
+    <div class="box pin" style="margin-bottom:6px">pinned?<br>跳过 ✋</div>
+    <div class="box" style="background:#1a3a2a;border:2px solid #3fb950">a = F/m<br>v += a×dt<br>pos += v×dt</div>
+  </div>
+</div>
+<div class="callout info">pinned 检测：<code>if pinned[i]==1: return</code> — 固定粒子不更新位置/速度，布料自然下垂</div>
+</div></div>
+
+<!-- Result -->
+<div class="callout good" style="margin:0;padding:12px 18px;border-radius:8px">
+  ✓ 左上/右上固定点未移动 &nbsp; ✓ 中间粒子下坠 0.12m &nbsp; ✓ 534 根弹簧 + 100 粒子全在 GPU 上
+</div>
+
+<div class="legend" style="margin-top:16px">
+  <span><span class="swatch" style="background:#2d1a4a;border:2px solid #bc8cff"></span> 显存数据</span>
+  <span><span class="swatch" style="background:#1a3a2a;border:2px solid #3fb950"></span> 自由粒子/弹簧</span>
+  <span><span class="swatch" style="background:#3d2e0a;border:2px solid #d2991d"></span> atomic_add 临界区</span>
+  <span><span class="swatch" style="background:#3d1e1e;border:2px solid #f85149"></span> 固定约束</span>
+</div>
+</div></body></html>

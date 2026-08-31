@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;
+  display:flex;flex-direction:column;align-items:center;padding:40px;gap:32px}
+.diagram{max-width:1100px;width:100%}
+h1{text-align:center;color:#58a6ff;font-size:1.4em;margin-bottom:4px}
+.sub{text-align:center;color:#8b949e;font-size:.85em;margin-bottom:24px}
+
+.section{background:#161b22;border-radius:10px;overflow:hidden;margin-bottom:28px}
+.sh{padding:12px 20px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.95em;color:#f0f6fc}
+.sb{padding:18px 20px}
+
+/* ── Solver as a box ── */
+.solver-box{
+  display:flex;align-items:center;justify-content:center;gap:0;flex-wrap:wrap;margin:16px 0
+}
+.input-col,.output-col{
+  display:flex;flex-direction:column;gap:8px;min-width:180px
+}
+.io-item{
+  padding:8px 14px;border-radius:6px;font-size:.8em;font-weight:700;text-align:center;color:#fff
+}
+.io-in{background:#2d1a4a;border:2px solid #bc8cff}
+.io-out{background:#1a3a2a;border:2px solid #3fb950}
+.solver-core{
+  background:#0d1117;border:3px solid #d2991d;border-radius:12px;
+  padding:20px 28px;margin:0 20px;text-align:center;min-width:180px
+}
+.solver-core .title{color:#d2991d;font-weight:700;font-size:1.1em;margin-bottom:8px}
+.solver-core .sub{color:#8b949e;font-size:.75em}
+.arrow-big{color:#d2991d;font-weight:700;font-size:1.8em}
+.arrow-sm{color:#8b949e;font-size:1.2em}
+
+/* ── Pipeline ── */
+.pipe-row{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+.pipe-step{padding:10px 16px;border-radius:8px;text-align:center;font-size:.8em;font-weight:700;color:#fff}
+.dim{font-size:.68em;color:#8b949e;display:block;margin-top:3px}
+
+/* ── Two columns comparison ── */
+.col2{display:flex;gap:20px;flex-wrap:wrap}
+.col{flex:1;min-width:300px;padding:14px;border-radius:8px}
+.col-left{background:#0d1117;border:2px solid #bc8cff}
+.col-right{background:#0d1117;border:2px solid #d2991d}
+.col h4{font-size:.9em;margin-bottom:10px;text-align:center}
+.col-left h4{color:#bc8cff}
+.col-right h4{color:#d2991d}
+
+/* ── Real scenario ── */
+.scenario{display:flex;flex-direction:column;gap:14px}
+.scene-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.actor{
+  padding:10px 16px;border-radius:8px;text-align:center;font-size:.8em;font-weight:700;color:#fff
+}
+.air{background:#3d2e0a;border:2px solid #d2991d}
+.cap{background:#2d1a4a;border:2px solid #bc8cff}
+.turntable{background:#0d2847;border:2px solid #58a6ff}
+.ground-box{background:#1a3a2a;border:2px solid #3fb950}
+
+/* ── Labels ── */
+.label{font-size:.72em;padding:3px 8px;border-radius:10px;font-weight:700;display:inline-block}
+.l-force{background:#2d1a1a;color:#f85149}
+.l-integ{background:#3d2e0a;color:#d2991d}
+.l-calc{background:#2d1a4a;color:#bc8cff}
+
+.callout{margin-top:12px;padding:10px 14px;border-radius:6px;font-size:.8em;line-height:1.6}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+.callout.warn{background:#2d1a1a;border-left:3px solid #f85149}
+
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+</style></head>
+<body>
+
+<div class="diagram">
+
+<h1>求解器到底是什么</h1>
+<div class="sub">用你已学过的 Warp 代码来解释</div>
+
+<!-- ════════════════════════════════════════════ -->
+<!-- SECTION 1: Solver as black box -->
+<!-- ════════════════════════════════════════════ -->
+<div class="section">
+<div class="sh">一、求解器就是一个黑盒子：输入力，输出新状态</div>
+<div class="sb">
+
+<div class="solver-box">
+  <div class="input-col">
+    <div class="io-item io-in">当前状态<br><span class="dim">pos, vel, ori</span></div>
+    <div class="io-item io-in">外力<br><span class="dim">force, torque</span></div>
+    <div class="io-item io-in">时间步长<br><span class="dim">dt</span></div>
+    <div class="io-item io-in">约束<br><span class="dim">碰撞/关节/地面</span></div>
+  </div>
+  <div class="arrow-big">→</div>
+  <div class="solver-core">
+    <div class="title">⚙ 求解器</div>
+    <div class="sub" style="margin-top:6px;color:#8b949e">
+      F=ma 积分<br>
+      碰撞检测 + 冲量<br>
+      约束求解
+    </div>
+  </div>
+  <div class="arrow-big">→</div>
+  <div class="output-col">
+    <div class="io-item io-out">新状态<br><span class="dim">pos', vel', ori'</span></div>
+  </div>
+</div>
+
+<div class="callout info">
+  <b>求解器不生产力，只消费力。</b>它的职责就是从"当前状态+受到的力"算出"下一帧状态"。
+</div>
+
+</div></div>
+
+<!-- ════════════════════════════════════════════ -->
+<!-- SECTION 2: What ISN'T a solver -->
+<!-- ════════════════════════════════════════════ -->
+<div class="section">
+<div class="sh">二、什么不是求解器——气流不是</div>
+<div class="sb">
+
+<div class="col2">
+  <div class="col col-left">
+    <h4>你的气流代码（不是求解器）</h4>
+    <div class="pipe-row">
+      <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">瓶盖位置<br><span class="dim">cap_pos</span></div>
+      <span class="arrow-sm">→</span>
+      <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">气嘴参数<br><span class="dim">nozzle</span></div>
+      <span class="arrow-sm">→</span>
+      <div class="pipe-step" style="background:#2d1a1a;border:2px solid #f85149">力+力矩<br><span class="dim">force, torque</span></div>
+    </div>
+    <div style="text-align:center;margin-top:10px;font-size:.8em;color:#8b949e">
+      输出是力，不是新状态 → 不是求解器
+    </div>
+  </div>
+  <div class="col col-right">
+    <h4>求解器（Newton SolverXPBD）</h4>
+    <div class="pipe-row">
+      <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">力+状态</div>
+      <span class="arrow-sm">→</span>
+      <div class="pipe-step" style="background:#1a3a2a;border:2px solid #3fb950">新状态</div>
+    </div>
+    <div style="text-align:center;margin-top:10px;font-size:.8em;color:#8b949e">
+      输出是新状态 → 是求解器
+    </div>
+  </div>
+</div>
+
+<div class="callout good" style="margin-top:14px">
+  <b>判断标准</b>：输出是状态（pos/vel/ori）→ 求解器。输出是力 → 不是求解器。<br>
+  气流输出力，求解器消费力 → 流水线，不冲突。
+</div>
+
+</div></div>
+
+<!-- ════════════════════════════════════════════ -->
+<!-- SECTION 3: You already wrote a solver -->
+<!-- ════════════════════════════════════════════ -->
+<div class="section">
+<div class="sh">三、你已经写过一个最简单的求解器</div>
+<div class="sb">
+
+<div class="callout warn" style="margin-bottom:14px">
+  你在 <code>05_air_blowing/physics/rigid_solver.py</code> 写的 <code>integrate_caps</code> 就是一个求解器。
+</div>
+
+<div class="col2">
+  <div class="col" style="background:#0d1117;border:2px solid #f85149">
+    <h4 style="color:#f85149">你手写的（简单）</h4>
+    <code style="font-size:.75em">
+      a = F/m + g<br>
+      v += a·dt<br>
+      pos += v·dt<br>
+      α = τ/I<br>
+      ω += α·dt<br>
+      四元数更新<br>
+      if pos.y &lt; ground: 反弹
+    </code>
+    <div style="font-size:.75em;color:#8b949e;margin-top:8px">
+      ~30 行，欧拉积分<br>
+      只处理地面碰撞<br>
+      无瓶盖间碰撞
+    </div>
+  </div>
+  <div class="col" style="background:#0d1117;border:2px solid #d2991d">
+    <h4 style="color:#d2991d">Newton XPBD（专业）</h4>
+    <code style="font-size:.75em">
+      你的力 + 重力 = 合外力<br>
+      ↓<br>
+      碰撞检测(N² → broad+narrow)<br>
+      接触约束(XPBD迭代求解)<br>
+      摩擦模型(Coulomb)<br>
+      四元数积分(辛积分)<br>
+      ↓<br>
+      新状态
+    </code>
+    <div style="font-size:.75em;color:#8b949e;margin-top:8px">
+      几千行，全套碰撞+约束<br>
+      瓶盖间碰撞自动处理<br>
+      转盘/地面/任意形状
+    </div>
+  </div>
+</div>
+
+<div class="callout info" style="margin-top:14px">
+  <b>Newton 做的就是替代你的 integrate_caps</b>——把你的 30 行简单求解器换成几千行的专业求解器。
+  气流内核完全不动。
+</div>
+
+</div></div>
+
+<!-- ════════════════════════════════════════════ -->
+<!-- SECTION 4: Full pipeline -->
+<!-- ════════════════════════════════════════════ -->
+<div class="section">
+<div class="sh">四、完整流水线：气流 → 求解器 → 下一帧</div>
+<div class="sb">
+
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center">
+
+  <!-- Frame N -->
+  <div style="font-size:.85em;color:#8b949e;font-weight:700;margin-bottom:4px">▼ 帧 N 开始 ▼</div>
+
+  <!-- Step 1 -->
+  <div style="display:flex;align-items:center;gap:8px">
+    <div style="background:#3d2e0a;padding:8px 14px;border-radius:6px;border:2px solid #d2991d;text-align:center;min-width:100px">
+      <span class="label l-calc" style="font-size:.7em">你的 Warp</span><br>
+      <span style="font-size:.8em;font-weight:700;color:#fff">sample_air</span>
+      <div class="dim">瓶盖位置 → 风速向量</div>
+    </div>
+    <span style="color:#8b949e">→</span>
+    <div style="background:#3d2e0a;padding:8px 14px;border-radius:6px;border:2px solid #d2991d;text-align:center;min-width:100px">
+      <span class="label l-calc" style="font-size:.7em">你的 Warp</span><br>
+      <span style="font-size:.8em;font-weight:700;color:#fff">compute_force</span>
+      <div class="dim">v_rel → 气动阻力</div>
+    </div>
+    <span style="color:#8b949e">→</span>
+    <div style="background:#3d2e0a;padding:8px 14px;border-radius:6px;border:2px solid #d2991d;text-align:center;min-width:100px">
+      <span class="label l-calc" style="font-size:.7em">你的 Warp</span><br>
+      <span style="font-size:.8em;font-weight:700;color:#fff">compute_torque</span>
+      <div class="dim">r×F → 气动力矩</div>
+    </div>
+  </div>
+
+  <div style="font-size:1.5em;color:#f85149">↓</div>
+  <div style="background:#2d1a1a;padding:6px 14px;border-radius:6px;border:2px solid #f85149">
+    <span style="font-size:.8em;font-weight:700;color:#f85149">输出: force[N,3] + torque[N,3]</span>
+    <span class="dim">← 只有力，没有新状态。不是求解器。</span>
+  </div>
+
+  <div style="font-size:1.5em;color:#d2991d">↓ 传给求解器 ↓</div>
+
+  <!-- Solver -->
+  <div style="background:#0d1117;border:3px solid #d2991d;border-radius:10px;padding:14px 24px;text-align:center;min-width:400px">
+    <div style="color:#d2991d;font-weight:700;font-size:.9em;margin-bottom:8px">⚙ Newton SolverXPBD（求解器）</div>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.8">
+      ① 合并外力: 气动力 + 重力<br>
+      ② 碰撞检测: 瓶盖↔瓶盖、瓶盖↔转盘、瓶盖↔地面<br>
+      ③ 约束求解: XPBD 迭代 → 接触力 + 摩擦力<br>
+      ④ 积分: F=ma → v' → pos' &nbsp;|&nbsp; τ=Iα → ω' → 四元数更新<br>
+      ⑤ 运动学刚体: 转盘按预设轨迹运动（不受力影响）
+    </div>
+  </div>
+
+  <div style="font-size:1.5em;color:#3fb950">↓</div>
+  <div style="background:#1a3a2a;padding:6px 14px;border-radius:6px;border:2px solid #3fb950">
+    <span style="font-size:.8em;font-weight:700;color:#3fb950">输出: 新 pos, vel, ori（所有刚体）</span>
+    <span class="dim">← 这是新状态。是求解器干的。</span>
+  </div>
+
+  <div style="font-size:1.2em;color:#8b949e">↓ 循环 ↓</div>
+  <div style="font-size:.85em;color:#8b949e;font-weight:700">下一帧: 新位置喂给 sample_air → ...</div>
+</div>
+
+</div></div>
+
+<!-- ════════════════════════════════════════════ -->
+<!-- SECTION 5: Multiple solvers -->
+<!-- ════════════════════════════════════════════ -->
+<div class="section">
+<div class="sh">五、那"两个求解器不能共存"是什么意思</div>
+<div class="sb">
+
+<div class="col2">
+  <div class="col col-left">
+    <h4>✅ 可以：力计算 + 求解器 串联</h4>
+    <div class="pipe-row">
+      <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">气流<br>(算力)</div>
+      <span class="arrow-sm">→</span>
+      <div class="pipe-step" style="background:#1a3a2a;border:2px solid #3fb950">Newton<br>(求解器)</div>
+    </div>
+    <div style="font-size:.75em;color:#8b949e;margin-top:8px;text-align:center">
+      气流不输出状态，只输出力<br>
+      两者不冲突
+    </div>
+  </div>
+  <div class="col col-right">
+    <h4>❌ 不行：两个求解器 并行</h4>
+    <div class="pipe-row">
+      <div class="pipe-step" style="background:#2d1a1a;border:2px solid #f85149">Newton XPBD<br>(解刚体)</div>
+      <span class="arrow-sm">→</span>
+      <div style="font-size:1.4em;color:#f85149">⚠</div>
+      <span class="arrow-sm">←</span>
+      <div class="pipe-step" style="background:#2d1a1a;border:2px solid #f85149">Newton MuJoCo<br>(解刚体)</div>
+    </div>
+    <div style="font-size:.75em;color:#8b949e;margin-top:8px;text-align:center">
+      两个都输出同一个刚体的新状态<br>
+      听谁的？→ 冲突
+    </div>
+  </div>
+</div>
+
+<div class="callout good" style="margin-top:14px">
+  <b>关键区别</b>：冲突在于"两个东西都要写同一个刚体的最终状态"。你的气流只写力、不写状态，所以和任何求解器都能串联。
+</div>
+
+</div></div>
+
+<!-- ════════════════════════════════════════════ -->
+<!-- SECTION 6: Analogy -->
+<!-- ════════════════════════════════════════════ -->
+<div class="section">
+<div class="sh">六、生活类比</div>
+<div class="sb">
+
+<div class="pipe-row" style="font-size:.9em">
+  <div class="pipe-step" style="background:#3d2e0a;border:2px solid #d2991d">
+    🌬 风<br><span class="dim">你的气流代码</span>
+  </div>
+  <span class="arrow-sm">推</span>
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    📦 纸箱<br><span class="dim">瓶盖刚体</span>
+  </div>
+  <span class="arrow-sm">掉到</span>
+  <div class="pipe-step" style="background:#0d2847;border:2px solid #58a6ff">
+    🔄 传送带<br><span class="dim">运动学转盘</span>
+  </div>
+</div>
+
+<div style="margin-top:14px;font-size:.82em;color:#8b949e;line-height:1.8">
+
+  <b style="color:#d2991d">风 = 你的 Warp 内核算力</b><br>
+  &nbsp;&nbsp;风只推箱子，不管箱子去哪、碰到什么。就像气流只输出力，不负责积分。<br><br>
+
+  <b style="color:#d2991d">箱子怎么动 = Newton 求解器</b><br>
+  &nbsp;&nbsp;箱子被风吹到空中，落下时碰到传送带——传送带挡住了它。碰到另一个箱子——弹开。<br>
+  &nbsp;&nbsp;这些"碰"和"弹"是求解器在算。你不需要写碰撞代码。<br><br>
+
+  <b style="color:#58a6ff">传送带 = 运动学刚体</b><br>
+  &nbsp;&nbsp;传送带按你设定的速度转，不受箱子的力影响。你直接设它的位置/朝向，求解器跳过它。
+
+</div>
+
+<div class="callout info" style="margin-top:12px">
+  <b>你只需要管"风怎么吹"</b>——写出准确的喷流模型、阻力公式、力矩计算。<br>
+  <b>Newton 管"东西怎么动"</b>——碰撞、反弹、被传送带托住、跟着转。<br>
+  分界线就是 force/torque 数组——你写的，Newton 读的。
+</div>
+
+</div></div>
+
+</div>
+</body></html>

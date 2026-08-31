@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;display:flex;justify-content:center;padding:40px}
+.diagram{max-width:1050px;width:100%}
+h1{text-align:center;color:#58a6ff;margin-bottom:6px;font-size:1.3em}
+.subtitle{text-align:center;color:#8b949e;margin-bottom:28px;font-size:.85em}
+.section{margin-bottom:24px;background:#161b22;border-radius:8px;overflow:hidden}
+.sh{padding:12px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.95em;color:#f0f6fc}
+.sb{padding:16px 18px}
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+.callout{margin-top:10px;padding:10px 14px;border-radius:6px;font-size:.82em;line-height:1.6}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+.callout.warn{background:#2d1a1a;border-left:3px solid #f85149}
+.viz{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center;margin:8px 0}
+.box{padding:8px 14px;border-radius:8px;text-align:center;font-weight:700;font-size:.82em;color:#fff;min-width:100px}
+.cpu{background:#1a3a5c;border:2px solid #58a6ff}
+.gpu{background:#1a3a2a;border:2px solid #3fb950}
+.vram{background:#2d1a4a;border:2px solid #bc8cff}
+.vlabel{font-size:.68em;color:#8b949e;display:block;margin-top:3px}
+.arrow{color:#8b949e;font-weight:700;font-size:1.3em}
+.big-arrow{color:#58a6ff;font-weight:700;font-size:1.6em}
+.pipe{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:14px 0}
+.pipe-step{padding:10px 16px;border-radius:8px;text-align:center;font-weight:700;font-size:.82em}
+.highlight-box{padding:14px;border-radius:8px;margin:12px 0;text-align:center}
+.legend{display:flex;gap:20px;margin:20px 0 0;flex-wrap:wrap;justify-content:center}
+.legend span{display:flex;align-items:center;gap:6px;font-size:.75em;color:#8b949e}
+.swatch{width:12px;height:12px;border-radius:3px}
+.pci{font-size:.85em;color:#f85149;font-weight:700}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>03_simulation — 粒子系统仿真循环</h1>
+<div class="subtitle">01_particles.py · 1000 粒子 × 300 帧，全在 GPU 上</div>
+
+<!-- Initialization -->
+<div class="section">
+<div class="sh">第①步：初始化 — 数据从 CPU 上传到 GPU（只传一次）</div>
+<div class="sb">
+<div class="viz">
+  <div class="box cpu">NumPy<br>pos_np<br>1000×3<br><span class="vlabel">CPU 内存</span></div>
+  <div class="big-arrow">→</div>
+  <div class="box vram">wp.array(pos_np)<br><span class="vlabel">上传到显存</span></div>
+  <div style="color:#8b949e;font-size:.82em;margin-left:12px">只跨一次 PCIe 桥<br><span class="pci">≈ 32 GB/s</span></div>
+</div>
+<div class="viz" style="margin-top:8px">
+  <div class="box cpu">NumPy<br>vel_np<br>1000×3</div>
+  <div class="big-arrow">→</div>
+  <div class="box vram">wp.array(vel_np)<br><span class="vlabel">上传到显存</span></div>
+</div>
+<div class="callout info" style="margin-top:12px">两个数组各 1000 个 vec3 = 12KB，上传 < 1μs。之后 300 帧中间 <b>不再传任何数据</b></div>
+</div></div>
+
+<!-- Simulation loop -->
+<div class="section">
+<div class="sh">第②步：仿真循环 — 300 帧 × 每帧 launch 一次内核（全在 GPU）</div>
+<div class="sb">
+<div class="highlight-box" style="background:#0d1117;border:2px solid #3fb950">
+<div style="color:#3fb950;font-weight:700;margin-bottom:12px;font-size:.9em">每帧执行：step_particles 内核</div>
+<div class="pipe">
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    ① 重力加速<br><span style="font-size:.75em;color:#8b949e">vel += (0,-9.81,0)×dt</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    ② 位移<br><span style="font-size:.75em;color:#8b949e">pos += vel×dt</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #f85149">
+    ③ 地面碰撞<br><span style="font-size:.75em;color:#8b949e">if pos.y < 0:<br>pos.y=0, vel.y*=-0.6</span>
+  </div>
+</div>
+</div>
+<div class="callout warn" style="margin-top:12px">
+  ⚡ <b>关键</b>：300 帧 × 每次 <code>wp.launch</code> ≈ 300 次内核调用。<br>
+  数据一直在显存里，中间不跨 PCIe 桥。如果每帧都传数据，速度会慢 10-100 倍。
+</div>
+</div></div>
+
+<!-- Ground bounce detail -->
+<div class="section">
+<div class="sh">地面碰撞细节 — if 分支只在穿地时触发</div>
+<div class="sb">
+<div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+<div style="flex:1;min-width:250px">
+<div style="background:#1a3a2a;padding:12px;border-radius:8px;border:2px solid #3fb950">
+  <div style="font-weight:700;color:#3fb950;margin-bottom:6px">未触地（> 90% 时间）</div>
+  <div style="font-size:.8em;color:#8b949e">
+    走最快路径，无分支开销<br>
+    if 条件为 false → 跳过碰撞代码
+  </div>
+</div>
+</div>
+<div style="flex:1;min-width:250px">
+<div style="background:#2d1a1a;padding:12px;border-radius:8px;border:2px solid #f85149">
+  <div style="font-weight:700;color:#f85149;margin-bottom:6px">触地（< 10% 时间）</div>
+  <div style="font-size:.8em;color:#8b949e">
+    pos.y 钳位到地面高度<br>
+    vel.y 反向 × 恢复系数 0.6<br>
+    粒子停在 y≥0
+  </div>
+</div>
+</div>
+</div>
+</div></div>
+
+<!-- Result -->
+<div class="section">
+<div class="sh">第③步：取回 — .numpy() 拷回 CPU（只取一次）</div>
+<div class="sb">
+<div class="viz">
+  <div class="box vram">pos（显存中）<br>300 帧后的结果</div>
+  <div class="big-arrow">→</div>
+  <div class="box cpu">.numpy()<br><span class="vlabel">拷回 CPU</span></div>
+  <div style="color:#8b949e;font-size:.82em;margin-left:12px">只跨一次 PCIe 桥<br><span class="pci">≈ 32 GB/s</span></div>
+</div>
+<div class="callout good" style="margin-top:12px">
+  ✓ 1000 粒子无人穿地<br>
+  ✓ 平均高度 0.672m<br>
+  ✓ 仿真耗时 ≈ GPU 计算时间（传输可忽略）
+</div>
+</div></div>
+
+<!-- Pattern summary -->
+<div style="padding:20px;background:#161b22;border-radius:8px;text-align:center;margin-top:28px">
+  <div style="color:#58a6ff;font-weight:700;font-size:1em;margin-bottom:14px">仿真循环的固定模式（所有后续仿真都这样）</div>
+  <div class="pipe">
+    <div class="pipe-step" style="background:#1a3a5c;border:2px solid #58a6ff">🖥 上传<br><span style="font-size:.75em;color:#8b949e">1 次</span></div>
+    <span class="arrow">→</span>
+    <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">📦 驻留显存</div>
+    <span class="arrow">→</span>
+    <div class="pipe-step" style="background:#1a3a2a;border:2px solid #3fb950">⚡ 循环 launch<br><span style="font-size:.75em;color:#8b949e">N 次</span></div>
+    <span class="arrow">→</span>
+    <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">📦 结果在显存</div>
+    <span class="arrow">→</span>
+    <div class="pipe-step" style="background:#1a3a5c;border:2px solid #58a6ff">🖥 取回<br><span style="font-size:.75em;color:#8b949e">1 次</span></div>
+  </div>
+  <div style="color:#f85149;font-size:.82em;margin-top:10px">PCIe 桥只跨 2 次 — 开头一次，结尾一次</div>
+</div>
+
+<div class="legend">
+  <span><span class="swatch" style="background:#1a3a5c;border:2px solid #58a6ff"></span> CPU 端</span>
+  <span><span class="swatch" style="background:#2d1a4a;border:2px solid #bc8cff"></span> GPU 显存</span>
+  <span><span class="swatch" style="background:#1a3a2a;border:2px solid #3fb950"></span> GPU 计算</span>
+</div>
+</div></body></html>

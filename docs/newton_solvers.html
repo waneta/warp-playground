@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;
+  display:flex;flex-direction:column;align-items:center;padding:30px;gap:24px}
+.diagram{max-width:1150px;width:100%}
+h1{text-align:center;color:#58a6ff;font-size:1.3em;margin-bottom:4px}
+.sub{text-align:center;color:#8b949e;font-size:.82em;margin-bottom:20px}
+
+.section{background:#161b22;border-radius:10px;overflow:hidden;margin-bottom:22px}
+.sh{padding:10px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.9em;color:#f0f6fc}
+.sb{padding:14px 18px}
+
+/* Solver cards */
+.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.card{background:#0d1117;border-radius:8px;padding:14px;border-left:4px solid #30363d}
+.card h4{font-size:.88em;margin-bottom:6px}
+.card .tag{font-size:.68em;padding:2px 7px;border-radius:8px;font-weight:700;display:inline-block;margin-right:4px;margin-bottom:3px}
+.tag-rigid{background:#0d2847;color:#58a6ff}
+.tag-cloth{background:#3d2e0a;color:#d2991d}
+.tag-mpm{background:#1a3a2a;color:#3fb950}
+.tag-joint{background:#2d1a4a;color:#bc8cff}
+.tag-beta{background:#2d1a1a;color:#f85149}
+.card .desc{font-size:.75em;color:#8b949e;line-height:1.5;margin-top:6px}
+.card .math{font-size:.72em;color:#8b949e;margin-top:4px}
+
+/* Divider */
+.divider{display:flex;align-items:center;gap:12px;margin:14px 0}
+.divider-line{flex:1;height:1px;background:#30363d}
+.divider-label{font-size:.78em;color:#8b949e;font-weight:700}
+
+/* Two column */
+.col2{display:flex;gap:16px;flex-wrap:wrap}
+.col{flex:1;min-width:280px}
+
+/* Table */
+table{width:100%;border-collapse:collapse;font-size:.78em}
+th,td{padding:6px 10px;text-align:center;border-bottom:1px solid #30363d}
+th{color:#8b949e;font-weight:700;font-size:.9em}
+td{color:#e1e4e8}
+td.yep{color:#3fb950}
+td.nope{color:#8b949e}
+td.part{color:#d2991d}
+tr:hover{background:#1a2332}
+
+/* Decision tree */
+.decision{display:flex;flex-direction:column;gap:10px;align-items:center}
+.d-node{background:#0d1117;padding:10px 18px;border-radius:8px;text-align:center;font-size:.82em;font-weight:700;color:#fff;border:2px solid #30363d}
+.d-branch{display:flex;gap:8px;align-items:center}
+.d-arrow{color:#8b949e;font-size:1em}
+
+.callout{margin-top:10px;padding:8px 12px;border-radius:6px;font-size:.78em;line-height:1.5}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.warn{background:#2d1a1a;border-left:3px solid #f85149}
+
+.highlight{color:#d2991d;font-weight:700}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>Newton 求解器全家福（v1.4.0）</h1>
+<div class="sub">9 个求解器，按"坐标系"和"积分方法"分成三大类</div>
+
+<!-- ═══════════════════ Classification ═══════════════════ -->
+<div class="section">
+<div class="sh">一、先看懂分类：坐标系决定一切</div>
+<div class="sb">
+
+<div class="col2">
+  <div class="col" style="padding:14px;background:#0d1117;border-radius:8px;border:2px solid #bc8cff">
+    <h4 style="color:#bc8cff;margin-bottom:6px">广义坐标（Reduced）</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      <b>关节角度 θ 描述状态</b><br>
+      像串糖葫芦——每个关节只记录一个角度值<br>
+      比如 7 自由度机械臂 = 7 个角度值<br>
+      <span style="color:#3fb950">优点</span>: 天生无关节分离、状态量极少<br>
+      <span style="color:#f85149">缺点</span>: 不适合自由碰撞（瓶盖满天飞）
+    </div>
+  </div>
+  <div class="col" style="padding:14px;background:#0d1117;border-radius:8px;border:2px solid #d2991d">
+    <h4 style="color:#d2991d;margin-bottom:6px">最大坐标（Maximal）</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      <b>每个刚体独立的 (x,y,z + 四元数)</b><br>
+      像一堆自由飞行的物体——各自有完整位姿<br>
+      比如 8 个瓶盖 = 8×7 = 56 个状态值<br>
+      <span style="color:#3fb950">优点</span>: 自由碰撞、任意接触<br>
+      <span style="color:#f85149">缺点</span>: 状态量多，关节需额外约束力维持
+    </div>
+  </div>
+</div>
+
+<div class="callout info" style="margin-top:12px">
+  <b>你的瓶盖场景 = 最大坐标</b>：瓶盖满天飞，毫无关节连接。SolverXPBD、SolverVBD、SolverKamino 用这个。<br>
+  <b>机器人场景 = 广义坐标</b>：关节串联，只关心角度。SolverMuJoCo、SolverFeatherstone 用这个。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ All 9 solvers ═══════════════════ -->
+<div class="section">
+<div class="sh">二、9 个求解器一览</div>
+<div class="sb">
+
+<div class="card-grid">
+
+  <!-- MuJoCo -->
+  <div class="card" style="border-left-color:#58a6ff">
+    <h4 style="color:#58a6ff">① SolverMuJoCo</h4>
+    <span class="tag tag-joint">广义坐标</span><span class="tag tag-rigid">刚体</span>
+    <div class="desc">默认求解器。Google DeepMind 的 MuJoCo 在 Warp 上的 GPU 重写。关节 PD 控制、腱绳、仿生约束一应俱全。四足/人形机器人首选。</div>
+    <div class="math">RTX 4090 上比 MJX 快 152~313 倍</div>
+  </div>
+
+  <!-- Featherstone -->
+  <div class="card" style="border-left-color:#bc8cff">
+    <h4 style="color:#bc8cff">② SolverFeatherstone</h4>
+    <span class="tag tag-joint">广义坐标</span><span class="tag tag-rigid">刚体</span><span class="tag tag-cloth">布料(限)</span>
+    <div class="desc">CRBA 算法。经典铰接刚体动力学，可微分（基础支持）。适合需要梯度的机器人优化场景。</div>
+    <div class="math">Composite Rigid Body Algorithm</div>
+  </div>
+
+  <!-- XPBD -->
+  <div class="card" style="border-left-color:#d2991d">
+    <h4 style="color:#d2991d">③ SolverXPBD ⭐</h4>
+    <span class="tag tag-rigid">刚体</span><span class="tag tag-cloth">布料</span>
+    <div class="desc"><b>你的瓶盖用这个。</b>扩展位置动力学。把所有物理（碰撞/弹簧/关节）都当"约束"迭代求解。刚体和软体统一框架。</div>
+    <div class="math">不等式约束 → 迭代投影 → 收敛</div>
+  </div>
+
+  <!-- SemiImplicit -->
+  <div class="card" style="border-left-color:#30363d">
+    <h4 style="color:#e1e4e8">④ SolverSemiImplicit</h4>
+    <span class="tag tag-rigid">刚体</span>
+    <div class="desc">最简单的最大坐标求解器。半隐式欧拉/Euler-Moreau-Jean。不迭代，一帧一次。快但精度低。适合粒子、快速原型。</div>
+    <div class="math">辛欧拉: v+=a·dt → pos+=v·dt</div>
+  </div>
+
+  <!-- VBD -->
+  <div class="card" style="border-left-color:#d2991d">
+    <h4 style="color:#d2991d">⑤ SolverVBD</h4>
+    <span class="tag tag-cloth">布料</span><span class="tag tag-rigid">刚体(AVBD)</span>
+    <div class="desc">Vertex Block Descent。逐顶点能量下降。布料自碰撞、薄壳变形。AVBD 变种可附带刚体。机械臂操作布料用这个。</div>
+    <div class="math">逐顶点 Jacobi 下降 → 全局收敛快</div>
+  </div>
+
+  <!-- Kamino -->
+  <div class="card" style="border-left-color:#f85149">
+    <h4 style="color:#f85149">⑥ SolverKamino</h4>
+    <span class="tag tag-rigid">刚体</span><span class="tag tag-beta">Beta</span>
+    <div class="desc">Disney Research 合作。Proximal-ADMM 算法。运动学闭环、欠驱动/过驱动系统、硬摩擦接触。近似于 PhysX TGS 的 GPU 版。</div>
+    <div class="math">ADMM 交替方向乘子法</div>
+  </div>
+
+  <!-- MPM -->
+  <div class="card" style="border-left-color:#3fb950">
+    <h4 style="color:#3fb950">⑦ SolverImplicitMPM</h4>
+    <span class="tag tag-mpm">颗粒</span><span class="tag tag-cloth">弹性体</span>
+    <div class="desc">物质点法。沙子、雪、流体、弹塑性材料。双向耦合刚体。SIGGRAPH 2026 新版本支持 4900 万粒子。</div>
+    <div class="math">粒子→网格→变形梯度→回粒子</div>
+  </div>
+
+  <!-- Style3D -->
+  <div class="card" style="border-left-color:#d2991d">
+    <h4 style="color:#d2991d">⑧ SolverStyle3D</h4>
+    <span class="tag tag-cloth">服装</span>
+    <div class="desc">投影动力学布料。Style3D 合作。专攻服装仿真——面料各向异性、褶皱保持、多层服装层叠。</div>
+    <div class="math">投影动力学 → 保持服装质感</div>
+  </div>
+
+  <!-- Explicit -->
+  <div class="card" style="border-left-color:#30363d">
+    <h4 style="color:#e1e4e8">⑨ SolverExplicit</h4>
+    <span class="tag tag-rigid">刚体(限)</span>
+    <div class="desc">基础显式积分器。功能最少。仅供特殊场景（如与外部时间步协调）。</div>
+    <div class="math">F=ma 直接加速</div>
+  </div>
+
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ Feature matrix ═══════════════════ -->
+<div class="section">
+<div class="sh">三、功能矩阵：谁能做什么</div>
+<div class="sb">
+
+<div style="overflow-x:auto">
+<table>
+  <tr>
+    <th>求解器</th><th>刚体</th><th>关节</th><th>布料</th><th>颗粒</th><th>可微</th><th>自碰撞</th><th>默认</th>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#58a6ff;font-weight:700">SolverMuJoCo</td>
+    <td class="yep">✓</td><td class="yep">✓ 原生</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="yep">★</td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#bc8cff;font-weight:700">SolverFeatherstone</td>
+    <td class="yep">✓</td><td class="yep">✓ 原生</td><td class="part">限</td><td class="nope">✗</td><td class="yep">✓ 基础</td><td class="nope">✗</td><td class="nope"></td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#d2991d;font-weight:700">SolverXPBD</td>
+    <td class="yep">✓</td><td class="part">约束</td><td class="yep">✓</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="part">备选</td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#e1e4e8;font-weight:700">SolverSemiImplicit</td>
+    <td class="yep">✓</td><td class="part">约束</td><td class="nope">✗</td><td class="nope">✗</td><td class="yep">✓ 基础</td><td class="nope">✗</td><td class="nope"></td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#d2991d;font-weight:700">SolverVBD</td>
+    <td class="yep">AVBD</td><td class="part">软约束</td><td class="yep">✓</td><td class="nope">✗</td><td class="nope">✗</td><td class="yep">✓</td><td class="nope"></td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#f85149;font-weight:700">SolverKamino</td>
+    <td class="yep">✓</td><td class="yep">✓ 闭环</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="yep">✓</td><td class="nope"></td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#3fb950;font-weight:700">SolverImplicitMPM</td>
+    <td class="part">耦合</td><td class="nope">✗</td><td class="part">弹性体</td><td class="yep">✓</td><td class="nope">✗</td><td class="yep">✓</td><td class="nope"></td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#d2991d;font-weight:700">SolverStyle3D</td>
+    <td class="nope">✗</td><td class="nope">✗</td><td class="yep">✓ 服装</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope"></td>
+  </tr>
+  <tr>
+    <td style="text-align:left;color:#8b949e;font-weight:700">SolverExplicit</td>
+    <td class="part">限</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope">✗</td><td class="nope"></td>
+  </tr>
+</table>
+</div>
+
+<div style="font-size:.72em;color:#8b949e;margin-top:8px">
+  ✓ = 完整支持 &nbsp; 限/约束 = 有限或通过约束实现 &nbsp; ✗ = 不支持<br>
+  "原生" = 用关节树，"约束" = 用 pairwise 约束力模拟
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ Decision tree ═══════════════════ -->
+<div class="section">
+<div class="sh">四、怎么选：决策图</div>
+<div class="sb">
+
+<div class="decision">
+
+  <div class="d-node" style="border-color:#58a6ff;min-width:380px">🤔 你的场景里有什么？</div>
+  <div class="d-arrow">│</div>
+
+  <div class="col2" style="width:100%">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+      <div class="d-node" style="border-color:#bc8cff;min-width:250px">🤖 机器人 / 关节串联</div>
+      <div class="d-arrow">│</div>
+      <div class="d-node" style="border-color:#58a6ff">需要 PD 控制？</div>
+      <div class="d-arrow">│</div>
+      <div class="d-branch">
+        <div class="d-node" style="border-color:#3fb950">是 → <span class="highlight">SolverMuJoCo</span></div>
+        <div class="d-node" style="border-color:#3fb950">否(+可微) → <span style="color:#bc8cff">SolverFeatherstone</span></div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+      <div class="d-node" style="border-color:#d2991d;min-width:250px">📦 自由刚体碰撞</div>
+      <div class="d-arrow">│</div>
+      <div class="d-node" style="border-color:#d2991d">还有软体？</div>
+      <div class="d-arrow">│</div>
+      <div class="d-branch">
+        <div class="d-node" style="border-color:#3fb950">刚体 → <span class="highlight">SolverXPBD</span></div>
+        <div class="d-node" style="border-color:#3fb950">布料 → <span style="color:#d2991d">SolverVBD</span></div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+      <div class="d-node" style="border-color:#3fb950;min-width:250px">🏖 颗粒 / 沙子 / 雪</div>
+      <div class="d-arrow">│</div>
+      <div class="d-node" style="border-color:#3fb950">刚体耦合？</div>
+      <div class="d-arrow">│</div>
+      <div class="d-node" style="border-color:#3fb950"><span class="highlight">SolverImplicitMPM</span></div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
+      <div class="d-node" style="border-color:#d2991d;min-width:250px">👗 服装仿真</div>
+      <div class="d-arrow">│</div>
+      <div class="d-node" style="border-color:#d2991d">面料各向异性？</div>
+      <div class="d-arrow">│</div>
+      <div class="d-node" style="border-color:#3fb950"><span class="highlight">SolverStyle3D</span></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="callout info" style="margin-top:14px">
+  <b>你的瓶盖场景</b>：自由刚体碰撞、无关节、无布料、无颗粒 → <span class="highlight">SolverXPBD</span><br>
+  <b>机械臂拧瓶盖</b>：关节串联 + PD 控制 → <span class="highlight">SolverMuJoCo</span><br>
+  <b>布料被吹起</b>：布料 + 刚体耦合 → <span class="highlight">SolverVBD</span> (或 SolverXPBD 的基础布料)
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ Comparison: XPBD vs MuJoCo ═══════════════════ -->
+<div class="section">
+<div class="sh">五、两个最常用的深入对比：XPBD vs MuJoCo</div>
+<div class="sb">
+
+<div class="col2">
+  <div class="col" style="padding:14px;background:#0d1117;border-radius:8px;border:2px solid #ffd700">
+    <h4 style="color:#ffd700;margin-bottom:8px">SolverXPBD</h4>
+    <table style="margin:0">
+      <tr><td style="text-align:left">坐标系</td><td>最大坐标（每个刚体独立位姿）</td></tr>
+      <tr><td style="text-align:left">碰撞处理</td><td>约束不等式 → 迭代投影推开</td></tr>
+      <tr><td style="text-align:left">关节</td><td>用 pairwise 约束力模拟（不天然）</td></tr>
+      <tr><td style="text-align:left">布料/软体</td><td class="yep">✓ 支持</td></tr>
+      <tr><td style="text-align:left">摩擦力</td><td>XPBD 摩擦模型</td></tr>
+      <tr><td style="text-align:left">精度</td><td>迭代次数越多越准（10~50 次）</td></tr>
+      <tr><td style="text-align:left">瓶盖场景</td><td class="yep">★ 最合适</td></tr>
+      <tr><td style="text-align:left">机器人场景</td><td class="nope">不太合适</td></tr>
+    </table>
+  </div>
+  <div class="col" style="padding:14px;background:#0d1117;border-radius:8px;border:2px solid #58a6ff">
+    <h4 style="color:#58a6ff;margin-bottom:8px">SolverMuJoCo</h4>
+    <table style="margin:0">
+      <tr><td style="text-align:left">坐标系</td><td>广义坐标（关节角度描述）</td></tr>
+      <tr><td style="text-align:left">碰撞处理</td><td>MuJoCo 的约束求解器</td></tr>
+      <tr><td style="text-align:left">关节</td><td class="yep">原生关节树 + PD 增益 + 力矩限</td></tr>
+      <tr><td style="text-align:left">布料/软体</td><td class="nope">✗ 不支持</td></tr>
+      <tr><td style="text-align:left">摩擦力</td><td>MuJoCo 摩擦锥（椭圆逼近）</td></tr>
+      <tr><td style="text-align:left">精度</td><td>单步求解（不迭代，但更精确）</td></tr>
+      <tr><td style="text-align:left">瓶盖场景</td><td class="nope">不合适（满天飞无关节）</td></tr>
+      <tr><td style="text-align:left">机器人场景</td><td class="yep">★ 最合适</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="callout warn" style="margin-top:14px">
+  <b>核心区分</b>：不是"谁更好"，是<b>"场景长什么样"</b>。<br>
+  自由刚体满天飞 → 最大坐标 → XPBD。关节串联 → 广义坐标 → MuJoCo。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ quick ref ═══════════════════ -->
+<div class="section">
+<div class="sh">速查表</div>
+<div class="sb">
+<table>
+  <tr><th>你想做什么</th><th>用哪个</th></tr>
+  <tr><td>瓶盖被吹飞、碰撞</td><td style="color:#d2991d;font-weight:700">SolverXPBD</td></tr>
+  <tr><td>机械臂、四足机器人</td><td style="color:#58a6ff;font-weight:700">SolverMuJoCo</td></tr>
+  <tr><td>布料飘落、衣服</td><td style="color:#d2991d;font-weight:700">SolverVBD / SolverStyle3D</td></tr>
+  <tr><td>沙子、雪、颗粒堆积</td><td style="color:#3fb950;font-weight:700">SolverImplicitMPM</td></tr>
+  <tr><td>快速原型、粒子</td><td style="color:#e1e4e8;font-weight:700">SolverSemiImplicit</td></tr>
+  <tr><td>运动学闭环机构</td><td style="color:#f85149;font-weight:700">SolverKamino (Beta)</td></tr>
+  <tr><td>可微分刚体优化</td><td style="color:#bc8cff;font-weight:700">SolverFeatherstone</td></tr>
+</table>
+</div></div>
+
+</div>
+</body></html>

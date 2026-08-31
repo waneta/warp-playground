@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;display:flex;justify-content:center;padding:40px}
+.diagram{max-width:1100px;width:100%}
+h1{text-align:center;color:#58a6ff;margin-bottom:6px;font-size:1.3em}
+.subtitle{text-align:center;color:#8b949e;margin-bottom:28px;font-size:.85em}
+.section{margin-bottom:20px;background:#161b22;border-radius:8px;overflow:hidden}
+.sh{padding:10px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.9em;color:#f0f6fc}
+.sb{padding:14px 18px}
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+.callout{margin-top:8px;padding:8px 12px;border-radius:6px;font-size:.8em;line-height:1.5}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+.callout.tip{background:#1a1a2d;border-left:3px solid #bc8cff}
+.pipe{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin:10px 0}
+.pipe-step{padding:10px 14px;border-radius:8px;text-align:center;font-weight:700;font-size:.8em;color:#fff}
+.arrow{color:#58a6ff;font-weight:700;font-size:1.4em}
+.formula{font-size:.8em;color:#f0f6fc;margin:6px 0;text-align:center}
+.vlabel{font-size:.68em;color:#8b949e;display:block;margin-top:2px}
+.flow-row{display:flex;align-items:stretch;gap:0;margin-bottom:8px}
+.idx{min-width:32px;background:#1a2332;border-radius:6px 0 0 6px;display:flex;align-items:center;justify-content:center;color:#58a6ff;font-weight:700;font-size:.85em}
+.item{flex:1;background:#0d1117;border-radius:0 6px 6px 0;padding:10px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tag{padding:2px 8px;border-radius:10px;font-size:.7em;font-weight:700}
+.tag-air{background:#3d2e0a;color:#d2991d}
+.tag-force{background:#2d1a1a;color:#f85149}
+.tag-torque{background:#3d1e1e;color:#f85149}
+.tag-rigid{background:#0d2847;color:#58a6ff}
+.legend{display:flex;gap:20px;margin:20px 0 0;flex-wrap:wrap;justify-content:center}
+.legend span{display:flex;align-items:center;gap:6px;font-size:.75em;color:#8b949e}
+.swatch{width:12px;height:12px;border-radius:3px}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>05_air_blowing — 四内核流水线全景</h1>
+<div class="subtitle">main.py · 720 帧，每帧 4 个 warp kernel 全在 GPU 上串联</div>
+
+<!-- Pipeline overview -->
+<div class="section">
+<div class="sh">总览：每帧的四个内核 + 数据流</div>
+<div class="sb">
+<div class="pipe">
+  <div class="pipe-step" style="background:#3d2e0a;border:2px solid #d2991d">
+    气嘴参数<br><span style="font-size:.7em;color:#8b949e">pos/dir/speed<br>radius/decay</span>
+  </div>
+  <span class="arrow">↓</span>
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    <b>1. sample_air_velocity</b><br><span style="font-size:.7em;color:#8b949e">每瓶盖 1 线程<br>采样喷流速度场</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#2d1a1a;border:2px solid #f85149">
+    <b>2. compute_aero_force</b><br><span style="font-size:.7em;color:#8b949e">每瓶盖 1 线程<br>v_rel → 阻力公式</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#3d1e1e;border:2px solid #f85149">
+    <b>3. compute_aero_torque</b><br><span style="font-size:.7em;color:#8b949e">每瓶盖 1 线程<br>τ = r × F</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#0d2847;border:2px solid #58a6ff">
+    <b>4. integrate_caps</b><br><span style="font-size:.7em;color:#8b949e">每瓶盖 1 线程<br>刚体更新</span>
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#1a3a2a;border:2px solid #3fb950">
+    下一帧<br><span style="font-size:.7em;color:#8b949e">pos/ori/vel<br>已更新</span>
+  </div>
+</div>
+<div class="callout good" style="text-align:center">
+  ⚡ 四个内核之间 <b>不跨 PCIe 桥</b>——数据在显存里直接传递给下一个内核。<br>
+  8 个瓶盖 × 4 个内核 = 每帧 32 个 GPU 线程（实际远多，每个瓶盖多个线程）<br>
+  720 帧 × 4 launch = 2880 次内核调用，CPU 只负责发指令，GPU 负责算。
+</div>
+</div></div>
+
+<!-- Kernel 1 -->
+<div class="section">
+<div class="sh"><span class="tag tag-air">内核 1</span> sample_air_velocity — 气嘴喷流采样</div>
+<div class="sb">
+<div class="formula">
+  speed = exit_speed × <b>exp(-axial_decay × x)</b> × <b>exp(-r²/2σ²)</b>
+</div>
+<div style="font-size:.82em;color:#8b949e;text-align:center;margin-bottom:10px">
+  轴向指数衰减 + 径向高斯衰减 + 正弦湍流扰动
+</div>
+<div class="flow-row">
+  <div class="idx">输入</div>
+  <div class="item"><code>cap_pos[i]</code> 瓶盖位置 · <code>nozzle_pos/dir/radius</code> 气嘴参数 · <code>time</code> 当前时间</div>
+</div>
+<div class="flow-row">
+  <div class="idx">输出</div>
+  <div class="item"><code>air_vel[i]</code> = 喷嘴方向×轴向速度 + 径向扰动 + 旋流扰动</div>
+</div>
+<div class="callout info">
+  距离太远（轴向≤0 或 径向>5×半径）→ air_vel = (0,0,0)，不做无用计算
+</div>
+</div></div>
+
+<!-- Kernel 2 -->
+<div class="section">
+<div class="sh"><span class="tag tag-force">内核 2</span> compute_aero_force — 气动阻力</div>
+<div class="sb">
+<div class="formula">
+  <b>F = 0.5 × ρ × Cd × A_eff × |v_rel| × v_rel</b>
+</div>
+<div style="font-size:.82em;color:#8b949e;text-align:center;margin-bottom:10px">
+  v_rel = v_air - v_cap（空气相对瓶盖的速度）
+</div>
+<div class="flow-row">
+  <div class="idx">关键</div>
+  <div class="item">
+    <b>A_eff 随瓶盖朝向动态变化</b>：
+    <code>axis_world = quat_rotate(ori, local_axis)</code> → 算与来流夹角 →<br>
+    正面迎风面积最大，侧面迎风面积缩小至 <code>area_side_ratio × area_front</code>
+  </div>
+</div>
+<div class="callout tip">这里复用了 <code>02_math</code> 的四元数旋转：局部坐标轴 → 世界坐标轴 → 点积算对齐度</div>
+</div></div>
+
+<!-- Kernel 3 -->
+<div class="section">
+<div class="sh"><span class="tag tag-torque">内核 3</span> compute_aero_torque — 气动力矩</div>
+<div class="sb">
+<div class="formula"><b>τ = r_world × F</b></div>
+<div style="font-size:.82em;color:#8b949e;text-align:center;margin-bottom:6px">
+  r_world = quat_rotate(ori, pressure_center_local) — 压力中心从局部坐标转到世界坐标
+</div>
+<div class="callout info">
+  气动力不作用在质心 → 必有杠杆臂 → 力矩让瓶盖旋转。调整 <code>pressure_center_local</code> 偏移量控制旋转敏感度。
+</div>
+</div></div>
+
+<!-- Kernel 4 -->
+<div class="section">
+<div class="sh"><span class="tag tag-rigid">内核 4</span> integrate_caps — 刚体积分（从 04_physics 升级）</div>
+<div class="sb">
+<div class="pipe">
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    a = F/m + g
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    v += a×dt
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#2d1a4a;border:2px solid #bc8cff">
+    pos += v×dt
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#3d2e0a;border:2px solid #d2991d">
+    α = τ / I<br>(对角惯量)
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#3d2e0a;border:2px solid #d2991d">
+    ω += α×dt
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#1a3a2a;border:2px solid #3fb950">
+    四元数更新<br>q += ½ωq·dt
+  </div>
+  <span class="arrow">→</span>
+  <div class="pipe-step" style="background:#2d1a1a;border:2px solid #f85149">
+    地面碰撞<br>回弹+阻尼
+  </div>
+</div>
+<div class="callout good" style="margin-top:10px">
+  和 <code>04_physics/02_rigid_body</code> 的区别：加了 <b>F（气动力）</b>→ 线加速度，加了 <b>τ（气动力矩）</b>→ 角加速度。<br>
+  其余完全一样：四元数更新 + 地面碰撞 + 阻尼。
+</div>
+</div></div>
+
+<!-- Full chain -->
+<div style="padding:20px;background:#161b22;border-radius:8px;text-align:center;margin-top:28px">
+  <div style="color:#58a6ff;font-weight:700;margin-bottom:14px;font-size:.95em">知识全景：从 01 到 05 的全部技术栈</div>
+  <div style="font-size:.8em;line-height:2">
+    <code>01_fundamentals</code> → @wp.kernel + wp.tid() + atomic_add<br>
+    <code>02_math</code> → wp.vec3 + wp.dot/cross + wp.quat_rotate<br>
+    <code>03_simulation</code> → 仿真循环 + 数据驻留显存<br>
+    <code>04_physics</code> → 碰撞检测 + 四元数刚体积分<br>
+    <code>05_air_blowing</code> → 四个内核串联 = 完整气动仿真
+  </div>
+  <div style="margin-top:14px;font-size:.82em;color:#8b949e">
+    → 替换空气模型为 LBM CFD → 替换刚体为 PhysX → <b>air-parcel-solver</b>
+  </div>
+</div>
+
+<div class="legend">
+  <span><span class="swatch" style="background:#3d2e0a;border:2px solid #d2991d"></span> 空气/气嘴</span>
+  <span><span class="swatch" style="background:#2d1a1a;border:2px solid #f85149"></span> 力/力矩</span>
+  <span><span class="swatch" style="background:#0d2847;border:2px solid #58a6ff"></span> 刚体积分</span>
+  <span><span class="swatch" style="background:#1a3a2a;border:2px solid #3fb950"></span> 下一帧</span>
+</div>
+</div></body></html>

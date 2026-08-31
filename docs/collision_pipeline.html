@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;
+  display:flex;flex-direction:column;align-items:center;padding:30px;gap:24px}
+.diagram{max-width:1050px;width:100%}
+h1{text-align:center;color:#58a6ff;font-size:1.3em;margin-bottom:4px}
+.sub{text-align:center;color:#8b949e;font-size:.82em;margin-bottom:20px}
+
+.section{background:#161b22;border-radius:10px;overflow:hidden;margin-bottom:20px}
+.sh{padding:10px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.9em;color:#f0f6fc}
+.sb{padding:14px 18px}
+
+/* Pipeline timeline */
+.timeline{display:flex;flex-direction:column;gap:0;position:relative}
+.tstep{display:flex;align-items:stretch;margin-bottom:0}
+.tnum{min-width:36px;display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:.85em;color:#58a6ff;background:#1a2332;border-radius:6px 0 0 6px}
+.tbody{flex:1;background:#0d1117;border-radius:0 6px 6px 0;padding:10px 14px;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tlabel{padding:3px 10px;border-radius:10px;font-size:.72em;font-weight:700;white-space:nowrap}
+.l-collide{background:#2d1a1a;color:#f85149}
+.l-solve{background:#3d2e0a;color:#d2991d}
+.l-force{background:#2d1a4a;color:#bc8cff}
+.l-integ{background:#1a3a2a;color:#3fb950}
+.tdesc{font-size:.78em;color:#8b949e}
+.arrow-down{text-align:center;color:#58a6ff;font-size:1em;padding:2px 0}
+.bracket{font-size:.82em;color:#8b949e;padding:4px 0 4px 36px}
+
+/* Two-column comparison */
+.col2{display:flex;gap:16px;flex-wrap:wrap}
+.col{flex:1;min-width:280px;padding:14px;border-radius:8px}
+
+/* Collision detail */
+.detail-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.detail-box{padding:8px 12px;border-radius:6px;font-size:.78em;text-align:center;color:#fff;font-weight:700}
+.detail-in{background:#2d1a4a;border:2px solid #bc8cff}
+.detail-mid{background:#0d1117;border:2px solid #30363d}
+.detail-out{background:#1a3a2a;border:2px solid #3fb950}
+
+/* Visual balls */
+.ball-row{display:flex;gap:16px;align-items:center;justify-content:center;margin:10px 0}
+.ball{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-weight:700;font-size:.65em;color:#fff}
+.ball-a{background:#2d1a4a;border:3px solid #bc8cff}
+.ball-b{background:#3d2e0a;border:3px solid #d2991d}
+.ball-overlap{background:#2d1a1a;border:3px solid #f85149}
+.arrow-horiz{color:#8b949e;font-weight:700;font-size:1.2em}
+
+.callout{margin-top:10px;padding:8px 12px;border-radius:6px;font-size:.78em;line-height:1.5}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.warn{background:#2d1a1a;border-left:3px solid #f85149}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>碰撞检测发生在哪个环节</h1>
+<div class="sub">Newton 一帧的完整时间线</div>
+
+<!-- ═══════════════════ Newton pipeline ═══════════════════ -->
+<div class="section">
+<div class="sh">Newton 一帧：碰撞在求解之前</div>
+<div class="sb">
+
+<div class="timeline">
+  <div class="tstep">
+    <div class="tnum">①</div>
+    <div class="tbody">
+      <span class="tlabel l-force">清外力</span>
+      <span class="tdesc">state.clear_forces() — 把上一帧施加的外力全部清零</span>
+    </div>
+  </div>
+
+  <div class="bracket">施加本帧外力: state.apply_body_wrenches(你的气动力+力矩)</div>
+
+  <div class="tstep">
+    <div class="tnum">②</div>
+    <div class="tbody">
+      <span class="tlabel l-collide">碰撞检测</span>
+      <span class="tdesc"><b>model.collide(state, contacts)</b> — 这里！碰撞检测在这！</span>
+    </div>
+  </div>
+
+  <div class="bracket">┌─ Broadphase：快速筛出"可能碰撞的对"<br>└─ Narrowphase：精确计算每对的接触点+法线+深度</div>
+
+  <div class="tstep">
+    <div class="tnum">③</div>
+    <div class="tbody">
+      <span class="tlabel l-solve">约束求解</span>
+      <span class="tdesc"><b>solver.step(state_in, state_out, contacts, dt)</b> — contacts 作为输入传进去</span>
+    </div>
+  </div>
+
+  <div class="bracket">┌─ 读取 contacts（接触点集合）<br>├─ 对每个接触对施加冲量/约束力<br>├─ F=ma 积分（你的外力 + 接触力 + 重力）<br>└─ 输出新状态</div>
+</div>
+
+<div class="callout info" style="margin-top:14px">
+  <b>碰撞检测和求解是分开的</b>：<code>collide()</code> 只负责"找到哪些东西碰在一起了"，<br>
+  <code>solver.step()</code> 负责"碰在一起了该怎么推"。两个环节，各干各的。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ What collide() does ═══════════════════ -->
+<div class="section">
+<div class="sh">collide() 里发生了什么</div>
+<div class="sb">
+
+<div class="detail-row" style="justify-content:center">
+  <div class="detail-box detail-in" style="min-width:140px">
+    所有刚体位置<br><span style="font-size:.75em;color:#8b949e">state.transforms</span>
+  </div>
+  <span style="color:#8b949e;font-size:1.2em">→</span>
+  <div class="detail-box detail-mid" style="min-width:160px;border-color:#f85149">
+    <span style="color:#f85149">Broadphase</span><br><span style="font-size:.72em;color:#8b949e">空间哈希/包围盒<br>快速排除远距离对</span>
+  </div>
+  <span style="color:#8b949e;font-size:1.2em">→</span>
+  <div class="detail-box detail-mid" style="min-width:160px;border-color:#f85149">
+    <span style="color:#f85149">Narrowphase</span><br><span style="font-size:.72em;color:#8b949e">精确形状求交<br>球-球/盒-盒/凸包</span>
+  </div>
+  <span style="color:#8b949e;font-size:1.2em">→</span>
+  <div class="detail-box detail-out" style="min-width:160px">
+    contacts<br><span style="font-size:.72em;color:#8b949e">接触点列表<br>(pos, normal, depth, pair)</span>
+  </div>
+</div>
+
+<div class="ball-row">
+  <div class="ball ball-a">A</div>
+  <span style="color:#8b949e">距离远 → broadphase 跳过</span>
+  <div class="ball ball-b">B</div>
+</div>
+<div class="ball-row">
+  <div class="ball ball-a">C</div>
+  <span style="color:#f85149">距离近 → narrowphase 检测</span>
+  <span style="color:#8b949e">→</span>
+  <span style="background:#2d1a1a;padding:4px 10px;border-radius:8px;font-size:.75em;color:#f85149">
+    contact: pos=(1.2,0.3,0) normal=(1,0,0) depth=0.05
+  </span>
+  <div class="ball ball-b">D</div>
+</div>
+
+<div class="callout info" style="margin-top:12px">
+  <b>inputs</b>: 当前所有刚体的位置<br>
+  <b>outputs</b>: contacts 数组 — 每对碰撞的接触点、法线方向、穿透深度<br>
+  <b>不做的事</b>: 不修改刚体位置、不施加冲量（那是 solver 干的）
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ CCD vs Discrete ═══════════════════ -->
+<div class="section">
+<div class="sh">普通碰撞 vs CCD：差在 collide() 这一步</div>
+<div class="sb">
+
+<div class="col2">
+  <div class="col" style="background:#0d1117;border:2px solid #f85149">
+    <h4 style="color:#f85149;margin-bottom:8px">普通碰撞（Newton 有）</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      <b>collide() 做的事</b>: 拿当前帧的位置，看有没有叠在一起<br><br>
+      帧 N: &nbsp; ○&nbsp;&nbsp;&nbsp;&nbsp;○ &nbsp;← 距离 5mm，没叠 → 无 contact<br>
+      帧 N+1: ● &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ← 穿过去了！距离 = -10mm<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ 检测到穿透，生成 contact<br><br>
+      <b>只拍快照，不看中间过程</b>
+    </div>
+  </div>
+  <div class="col" style="background:#0d1117;border:2px solid #3fb950">
+    <h4 style="color:#3fb950;margin-bottom:8px">CCD（Newton 没有）</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      <b>collide() 之前加一步 TOI 计算</b>: 拿帧 N 的位置 + 速度，预测碰撞时刻<br><br>
+      帧 N: &nbsp; ○ · · → · ○ &nbsp;← 还没碰，但追踪轨道<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;算出在 t=0.73 碰撞<br>
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;↓<br>
+      帧 N+1: ○○ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;← 停在碰撞时刻，没穿透<br><br>
+      <b>看两帧之间的录像</b>
+    </div>
+  </div>
+</div>
+
+<div class="callout warn" style="margin-top:14px">
+  <b>核心区别</b>：CCD 比普通碰撞多一步——在 collide() 之前先算 TOI（碰撞时间），
+  把"速度太快会穿过去"的刚体提前停下来。这一步计算量大、逻辑串行、和 GPU 并行架构冲突，
+  所以 Newton 没做。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ complete pipeline ═══════════════════ -->
+<div class="section">
+<div class="sh">完整的帧内流水线（含你的气流）</div>
+<div class="sb">
+
+<div class="timeline">
+  <div class="tstep">
+    <div class="tnum">①</div>
+    <div class="tbody">
+      <span class="tlabel l-force">读上一帧状态</span>
+      <span class="tdesc">Newton state 里的 pos/vel/ori → 喂给你的 Warp 内核</span>
+    </div>
+  </div>
+  <div class="tstep">
+    <div class="tnum">②</div>
+    <div class="tbody">
+      <span class="tlabel l-force">你的气流</span>
+      <span class="tdesc">sample_air → compute_force → compute_torque</span>
+    </div>
+  </div>
+  <div class="tstep">
+    <div class="tnum">③</div>
+    <div class="tbody">
+      <span class="tlabel l-force">施加外力</span>
+      <span class="tdesc">state.clear_forces() + state.apply_body_wrenches(气动力)</span>
+    </div>
+  </div>
+  <div class="tstep">
+    <div class="tnum">④</div>
+    <div class="tbody">
+      <span class="tlabel l-collide">碰撞检测</span>
+      <span class="tdesc">model.collide(state, contacts) ← <b>普通碰撞在这里</b></span>
+    </div>
+  </div>
+  <div class="tstep">
+    <div class="tnum">⑤</div>
+    <div class="tbody">
+      <span class="tlabel l-solve">求解器</span>
+      <span class="tdesc">solver.step(in, out, contacts, dt) — 把外力和接触力一起做积分</span>
+    </div>
+  </div>
+  <div class="tstep">
+    <div class="tnum">⑥</div>
+    <div class="tbody">
+      <span class="tlabel l-integ">得到新状态</span>
+      <span class="tdesc">下一帧的 pos/vel/ori → 回到 ①</span>
+    </div>
+  </div>
+</div>
+
+<div class="callout good" style="margin-top:14px">
+  <b>你的气流内核在碰撞之前执行</b>——先算这帧的力，然后 collide() 找碰撞，
+  然后 solver 把外力+接触力一起积分。不是"先碰撞再算力"或"先算力再碰撞"——
+  是<b>力先算好，碰撞检测生成 contacts，求解器把两者合在一起推进状态</b>。
+</div>
+
+</div></div>
+
+</div>
+</body></html>

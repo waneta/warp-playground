@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;display:flex;justify-content:center;padding:40px}
+.diagram{max-width:1000px;width:100%}
+h1{text-align:center;color:#58a6ff;margin-bottom:6px;font-size:1.3em}
+.subtitle{text-align:center;color:#8b949e;margin-bottom:28px;font-size:.85em}
+.section{margin-bottom:24px;background:#161b22;border-radius:8px;overflow:hidden}
+.sh{padding:12px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.95em;color:#f0f6fc}
+.sb{padding:16px 18px}
+.callout{margin-top:10px;padding:10px 14px;border-radius:6px;font-size:.82em;line-height:1.6}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+.callout.tip{background:#1a1a2d;border-left:3px solid #bc8cff}
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+.viz{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.vec-box{width:100px;height:60px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85em;color:#fff;flex-direction:column}
+.vec3-in{background:#2d1a4a;border:2px solid #bc8cff}
+.vec3-out{background:#1a3a2a;border:2px solid #3fb950}
+.vec3-cpu{background:#1a3a5c;border:2px solid #58a6ff}
+.op-box{color:#8b949e;font-weight:700;font-size:1.2em;min-width:30px;text-align:center}
+.qlabel{font-size:.7em;color:#8b949e;margin-top:2px}
+.rot-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pipe{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:16px 0}
+.pipe-step{padding:8px 14px;border-radius:6px;font-size:.82em;text-align:center;font-weight:700}
+.legend{display:flex;gap:20px;margin:20px 0 0;flex-wrap:wrap;justify-content:center}
+.legend span{display:flex;align-items:center;gap:6px;font-size:.75em;color:#8b949e}
+.swatch{width:12px;height:12px;border-radius:3px}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>02_math — 向量运算与四元数旋转</h1>
+<div class="subtitle">01_vector_math.py · 4 个内核展示 GPU 原生向量数学</div>
+
+<!-- vec3 arithmetic -->
+<div class="section">
+<div class="sh">内核 1：vec3 运算 — 加 / 点积 / 叉积</div>
+<div class="sb">
+<div class="viz" style="justify-content:center">
+  <div class="vec-box vec3-in">a[0]<br>(1, 0, 0)</div>
+  <div class="op-box">+</div>
+  <div class="vec-box vec3-in">b[0]<br>(0, 1, 0)</div>
+  <div class="op-box">=</div>
+  <div class="vec-box vec3-out">add<br>(1, 1, 0)</div>
+</div>
+<div class="viz" style="justify-content:center;margin-top:10px">
+  <div class="vec-box vec3-in">a[0]</div>
+  <div class="op-box">·</div>
+  <div class="vec-box vec3-in">b[0]</div>
+  <div class="op-box">=</div>
+  <div class="vec-box vec3-out">dot<br>0.0</div>
+  <div style="color:#8b949e;font-size:.8em;margin-left:20px">垂直向量点积=0</div>
+</div>
+<div class="viz" style="justify-content:center;margin-top:10px">
+  <div class="vec-box vec3-in">a[0]</div>
+  <div class="op-box">×</div>
+  <div class="vec-box vec3-in">b[0]</div>
+  <div class="op-box">=</div>
+  <div class="vec-box vec3-out">cross<br>(0, 0, 1)</div>
+  <div style="color:#8b949e;font-size:.8em;margin-left:20px">右手定则 → Z轴</div>
+</div>
+<div class="callout tip">这三个运算在 GPU 上都是硬件指令：加 = 1 条 FADD，点积 = 1 条 FMA，叉积 = 3 条 FMA</div>
+</div></div>
+
+<!-- normalization -->
+<div class="section">
+<div class="sh">内核 2：归一化 — length + normalize</div>
+<div class="sb">
+<div class="viz" style="justify-content:center">
+  <div class="vec-box vec3-in">vecs[0]<br>(3, 4, 0)</div>
+  <div class="op-box">→</div>
+  <div style="text-align:center">
+    <div class="vec-box vec3-out" style="margin-bottom:6px">‖v‖ = 5.0<br><span class="qlabel">wp.length()</span></div>
+  </div>
+  <div class="op-box">→</div>
+  <div class="vec-box vec3-out">norm<br>(0.6, 0.8, 0)<br><span class="qlabel">wp.normalize()</span></div>
+</div>
+<div class="callout info"><code>wp.normalize(v)</code> 本质是 <code>v / wp.length(v)</code>，但用 <code>rsqrt</code> 硬件指令一次完成。长度为 0 时需手动防除零 —— <code>if length > 0</code></div>
+</div></div>
+
+<!-- quaternion rotation -->
+<div class="section">
+<div class="sh">内核 3：四元数旋转 ⭐ — 仿真里最常用的操作</div>
+<div class="sb">
+<div class="rot-row" style="justify-content:center;align-items:center;">
+  <div class="vec-box vec3-cpu">点<br>(1, 0, 0)<br><span class="qlabel">X轴方向</span></div>
+  <div class="op-box">+</div>
+  <div style="background:#2d1a4a;padding:10px 14px;border-radius:8px;border:2px solid #bc8cff;text-align:center">
+    <div style="font-weight:700;color:#bc8cff">q = Z轴 90°</div>
+    <div style="font-size:.75em;color:#8b949e;margin-top:4px">(0, 0, sin45°, cos45°)</div>
+  </div>
+  <div class="op-box">=</div>
+  <div class="vec-box vec3-out">结果<br>(0, 1, 0)<br><span class="qlabel">Y轴方向 ✓</span></div>
+</div>
+<div style="text-align:center;margin-top:14px;font-size:.82em;color:#8b949e">
+  <code>wp.quat_rotate(q, v)</code> = q·v·q⁻¹ 展开为乘加运算，零分支，4 个寄存器
+</div>
+<div class="callout tip" style="margin-top:10px">在 <code>05_air_blowing</code> 里：瓶盖局部坐标（对称轴/压力中心）→ <code>wp.quat_rotate(ori, local_axis)</code> → 世界坐标 → 算迎风面积和力矩</div>
+</div></div>
+
+<!-- trig -->
+<div class="section">
+<div class="sh">内核 4：三角函数 — 逐元素 sin/cos</div>
+<div class="sb">
+<div class="viz" style="justify-content:center">
+  <div class="vec-box vec3-cpu">angles<br>0, π/6, π/4, π/3, π/2</div>
+  <div class="op-box">→</div>
+  <div class="vec-box vec3-out">sin<br>0, .5, .707, .866, 1</div>
+  <div class="vec-box vec3-out">cos<br>1, .866, .707, .5, 0</div>
+</div>
+<div class="callout info"><code>wp.sin()</code> / <code>wp.cos()</code> 是 GPU 的 SFU（特殊函数单元）硬件指令，比软件实现快 10-100 倍</div>
+</div></div>
+
+<div class="legend">
+  <span><span class="swatch" style="background:#2d1a4a;border:2px solid #bc8cff"></span> GPU 输入</span>
+  <span><span class="swatch" style="background:#1a3a2a;border:2px solid #3fb950"></span> GPU 输出</span>
+  <span><span class="swatch" style="background:#1a3a5c;border:2px solid #58a6ff"></span> CPU 数据</span>
+</div>
+</div></body></html>

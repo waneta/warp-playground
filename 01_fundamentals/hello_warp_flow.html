@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: #0f1117;
+    color: #e1e4e8;
+    display: flex; justify-content: center; padding: 40px;
+  }
+  .diagram { max-width: 1000px; width: 100%; }
+  h1 { text-align: center; color: #58a6ff; margin-bottom: 6px; font-size: 1.4em; }
+  .subtitle { text-align: center; color: #8b949e; margin-bottom: 32px; font-size: 0.85em; }
+
+  .row { display: flex; align-items: stretch; gap: 0; margin-bottom: 20px; }
+  .row-label {
+    writing-mode: vertical-rl; text-orientation: mixed;
+    background: #161b22; color: #58a6ff; font-weight: 700; font-size: 0.85em;
+    padding: 16px 10px; border-radius: 6px 0 0 6px;
+    display: flex; align-items: center; justify-content: center;
+    min-width: 36px; letter-spacing: 2px;
+  }
+  .lane {
+    flex:1; background:#161b22; border-radius:0 6px 6px 0;
+    padding: 14px 18px;
+  }
+  .step-num {
+    display: inline-block; width: 26px; height: 26px; line-height: 26px;
+    text-align: center; border-radius: 50%; background: #1f6feb;
+    color: #fff; font-weight: 700; font-size: 0.8em; margin-right: 8px;
+  }
+  .lane h3 { font-size: 0.95em; color: #f0f6fc; margin-bottom: 12px; }
+
+  .data-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .cell {
+    width: 52px; height: 52px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 0.85em; color: #fff; position: relative;
+  }
+  .cell.cpu  { background: #1a3a5c; border: 2px solid #58a6ff; }
+  .cell.gpu-in  { background: #2d1a4a; border: 2px solid #bc8cff; }
+  .cell.gpu-out { background: #1a3a2a; border: 2px solid #3fb950; }
+
+  .cell .idx {
+    position: absolute; top: -8px; right: -8px;
+    background: #30363d; color: #8b949e; font-size: 0.5em;
+    width: 18px; height: 18px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .callout {
+    margin-top: 12px; padding: 10px 14px; border-radius: 6px;
+    font-size: 0.82em; line-height: 1.6;
+  }
+  .callout.info  { background: #0d2847; border-left: 3px solid #58a6ff; }
+  .callout.warn  { background: #2d1a1a; border-left: 3px solid #f85149; }
+  .callout.good  { background: #14281a; border-left: 3px solid #3fb950; }
+  code { background: #30363d; padding: 1px 5px; border-radius: 3px; font-size: 0.9em; }
+
+  .kernel-box {
+    background: #0d1117; border: 2px solid #3fb950; border-radius: 8px;
+    padding: 14px; margin: 10px 0;
+  }
+  .kernel-box .title { color: #3fb950; font-weight: 700; margin-bottom: 8px; font-size: 0.9em; }
+  .thread-grid { display: flex; gap: 6px; flex-wrap: wrap; }
+  .thread {
+    flex:1; min-width: 90px; background: #161b22; border-radius: 6px;
+    padding: 8px; text-align: center; font-size: 0.75em;
+  }
+  .thread .tid { color: #58a6ff; font-weight: 700; margin-bottom: 4px; }
+  .thread .val  { color: #f0f6fc; }
+  .thread .res  { color: #3fb950; margin-top: 4px; font-weight: 700; font-size: 1.1em; }
+
+  .arrow-row { display: flex; justify-content: center; padding: 6px 0; }
+  .arrow-down { color: #58a6ff; font-size: 1.6em; }
+
+  .pipeline {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    flex-wrap: wrap; font-size: 0.82em; margin: 24px 0;
+  }
+  .pipe-step {
+    padding: 10px 16px; border-radius: 8px; text-align: center;
+  }
+  .pipe-arrow { color: #58a6ff; font-size: 1.6em; font-weight: bold; }
+
+  .legend { display: flex; gap: 20px; margin: 24px 0 10px; flex-wrap: wrap; justify-content: center; }
+  .legend span { display: flex; align-items: center; gap: 6px; font-size: 0.78em; color: #8b949e; }
+  .legend .swatch { width: 14px; height: 14px; border-radius: 3px; }
+  .swatch.cpu-s  { background:#1a3a5c; border:2px solid #58a6ff; }
+  .swatch.gpu-in-s { background:#2d1a4a; border:2px solid #bc8cff; }
+  .swatch.gpu-out-s { background:#1a3a2a; border:2px solid #3fb950; }
+</style>
+</head>
+<body>
+
+<div class="diagram">
+
+<h1>hello_warp 内核：逐元素平方</h1>
+<div class="subtitle">01_fundamentals/01_hello_warp.py — 最简 Warp 程序</div>
+
+<!-- ═══ Step 1 ═══ -->
+<div class="row">
+  <div class="row-label">第①步</div>
+  <div class="lane">
+    <h3><span class="step-num">1</span> CPU 端：NumPy 创建输入数据</h3>
+    <div class="data-row">
+      <div class="cell cpu"><span class="idx">0</span>0</div>
+      <div class="cell cpu"><span class="idx">1</span>1</div>
+      <div class="cell cpu"><span class="idx">2</span>2</div>
+      <div class="cell cpu"><span class="idx">3</span>3</div>
+      <div class="cell cpu"><span class="idx">4</span>4</div>
+      <div class="cell cpu"><span class="idx">5</span>5</div>
+      <div class="cell cpu"><span class="idx">6</span>6</div>
+      <div class="cell cpu"><span class="idx">7</span>7</div>
+    </div>
+    <div class="callout info">
+      <code>host_data = np.arange(8, dtype=np.float32)</code> → [0. 1. 2. 3. 4. 5. 6. 7.]<br>
+      8 个 float32，存在 CPU 内存。注意是 <b>np.float32</b>，Warp 的 <code>float</code> 就是 float32。
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Step 2 ═══ -->
+<div class="row">
+  <div class="row-label">第②步</div>
+  <div class="lane">
+    <h3><span class="step-num">2</span> 上传 GPU：<code>wp.array()</code> 拷贝到显存</h3>
+
+    <div style="display:flex; gap:16px; flex-wrap:wrap;">
+      <div style="flex:1; min-width:200px;">
+        <div style="color:#bc8cff; font-weight:700; margin-bottom:8px; font-size:0.85em;">📥 input_array（显存）</div>
+        <div class="data-row">
+          <div class="cell gpu-in"><span class="idx">0</span>0</div>
+          <div class="cell gpu-in"><span class="idx">1</span>1</div>
+          <div class="cell gpu-in"><span class="idx">2</span>2</div>
+          <div class="cell gpu-in"><span class="idx">3</span>3</div>
+          <div class="cell gpu-in"><span class="idx">4</span>4</div>
+          <div class="cell gpu-in"><span class="idx">5</span>5</div>
+          <div class="cell gpu-in"><span class="idx">6</span>6</div>
+          <div class="cell gpu-in"><span class="idx">7</span>7</div>
+        </div>
+      </div>
+      <div style="flex:1; min-width:200px;">
+        <div style="color:#bc8cff; font-weight:700; margin-bottom:8px; font-size:0.85em;">📤 output_array（显存，全 0）</div>
+        <div class="data-row">
+          <div class="cell gpu-in"><span class="idx">0</span>0</div>
+          <div class="cell gpu-in"><span class="idx">1</span>0</div>
+          <div class="cell gpu-in"><span class="idx">2</span>0</div>
+          <div class="cell gpu-in"><span class="idx">3</span>0</div>
+          <div class="cell gpu-in"><span class="idx">4</span>0</div>
+          <div class="cell gpu-in"><span class="idx">5</span>0</div>
+          <div class="cell gpu-in"><span class="idx">6</span>0</div>
+          <div class="cell gpu-in"><span class="idx">7</span>0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout info" style="margin-top:14px;">
+      <code>input_array = wp.array(host_data, dtype=float, device="cuda")</code> — 从 CPU 拷到 GPU<br>
+      <code>output_array = wp.zeros(8, dtype=float, device="cuda")</code> — 直接在 GPU 上分配
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Step 3: Kernel ═══ -->
+<div class="row">
+  <div class="row-label">第③步</div>
+  <div class="lane">
+    <h3><span class="step-num">3</span> <code>wp.launch(square, dim=8, ...)</code> — 8 个线程并行执行</h3>
+
+    <div class="kernel-box">
+      <div class="title">⚡ GPU Kernel: square(input, output) &nbsp;—&nbsp; 一条指令，零分支发散</div>
+      <div style="color:#8b949e; font-size:0.78em; margin-bottom:12px;">
+        每个线程做同一件事：<code>output[i] = input[i] × input[i]</code>
+      </div>
+      <div class="thread-grid">
+        <div class="thread"><div class="tid">线程 0</div><div class="val">in[0] = 0</div><div class="res">out = 0</div></div>
+        <div class="thread"><div class="tid">线程 1</div><div class="val">in[1] = 1</div><div class="res">out = 1</div></div>
+        <div class="thread"><div class="tid">线程 2</div><div class="val">in[2] = 2</div><div class="res">out = 4</div></div>
+        <div class="thread"><div class="tid">线程 3</div><div class="val">in[3] = 3</div><div class="res">out = 9</div></div>
+        <div class="thread"><div class="tid">线程 4</div><div class="val">in[4] = 4</div><div class="res">out = 16</div></div>
+        <div class="thread"><div class="tid">线程 5</div><div class="val">in[5] = 5</div><div class="res">out = 25</div></div>
+        <div class="thread"><div class="tid">线程 6</div><div class="val">in[6] = 6</div><div class="res">out = 36</div></div>
+        <div class="thread"><div class="tid">线程 7</div><div class="val">in[7] = 7</div><div class="res">out = 49</div></div>
+      </div>
+    </div>
+
+    <div class="callout good">
+      ✓ 没有 <code>if/else</code>，8 个线程齐步走，无分支发散。GPU 最理想的工作状态。<br>
+      ✓ 第一次启动：<code>362 ms（编译 CUDA）</code>，第二次：<code>0.36 ms（缓存命中）</code>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Step 4 ═══ -->
+<div class="row">
+  <div class="row-label">第④步</div>
+  <div class="lane">
+    <h3><span class="step-num">4</span> 结果在 GPU 显存中</h3>
+    <div class="data-row">
+      <div class="cell gpu-out"><span class="idx">0</span>0</div>
+      <div class="cell gpu-out"><span class="idx">1</span>1</div>
+      <div class="cell gpu-out"><span class="idx">2</span>4</div>
+      <div class="cell gpu-out"><span class="idx">3</span>9</div>
+      <div class="cell gpu-out"><span class="idx">4</span>16</div>
+      <div class="cell gpu-out"><span class="idx">5</span>25</div>
+      <div class="cell gpu-out"><span class="idx">6</span>36</div>
+      <div class="cell gpu-out"><span class="idx">7</span>49</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ Step 5 ═══ -->
+<div class="row">
+  <div class="row-label">第⑤步</div>
+  <div class="lane">
+    <h3><span class="step-num">5</span> <code>.numpy()</code> — 从 GPU 拷回 CPU</h3>
+    <div class="data-row">
+      <div class="cell cpu"><span class="idx">0</span>0</div>
+      <div class="cell cpu"><span class="idx">1</span>1</div>
+      <div class="cell cpu"><span class="idx">2</span>4</div>
+      <div class="cell cpu"><span class="idx">3</span>9</div>
+      <div class="cell cpu"><span class="idx">4</span>16</div>
+      <div class="cell cpu"><span class="idx">5</span>25</div>
+      <div class="cell cpu"><span class="idx">6</span>36</div>
+      <div class="cell cpu"><span class="idx">7</span>49</div>
+    </div>
+    <div class="callout good">
+      ✓ Input: [0. 1. 2. 3. 4. 5. 6. 7.]<br>
+      ✓ Output (x²): [0. 1. 4. 9. 16. 25. 36. 49.]<br>
+      ✓ <code>assert np.allclose(result, expected)</code> 校验通过
+    </div>
+  </div>
+</div>
+
+<!-- Pipeline summary -->
+<div style="margin-top:28px; padding:20px; background:#161b22; border-radius:8px; text-align:center;">
+  <div style="color:#58a6ff; font-weight:700; font-size:1em; margin-bottom:16px;">Warp 程序的固定五步模板</div>
+  <div class="pipeline">
+    <span class="pipe-step" style="background:#1a3a5c; border:2px solid #58a6ff;">🖥 NumPy<br><span style="color:#8b949e;">CPU</span></span>
+    <span class="pipe-arrow">→</span>
+    <span class="pipe-step" style="background:#2d1a4a; border:2px solid #bc8cff;">📤 wp.array()<br><span style="color:#8b949e;">上传显存</span></span>
+    <span class="pipe-arrow">→</span>
+    <span class="pipe-step" style="background:#1a3a2a; border:2px solid #3fb950;">⚡ wp.launch()<br><span style="color:#8b949e;">GPU 并行</span></span>
+    <span class="pipe-arrow">→</span>
+    <span class="pipe-step" style="background:#3d2e0a; border:2px solid #d2991d;">📥 显存结果<br><span style="color:#8b949e;">GPU</span></span>
+    <span class="pipe-arrow">→</span>
+    <span class="pipe-step" style="background:#1a3a5c; border:2px solid #58a6ff;">🖥 .numpy()<br><span style="color:#8b949e;">CPU</span></span>
+  </div>
+</div>
+
+<div class="legend">
+  <span><span class="swatch cpu-s"></span> CPU 数据</span>
+  <span><span class="swatch gpu-in-s"></span> GPU 输入（显存）</span>
+  <span><span class="swatch gpu-out-s"></span> GPU 输出（显存）</span>
+</div>
+
+</div>
+</body>
+</html>

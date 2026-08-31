@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0f1117;color:#e1e4e8;
+  display:flex;flex-direction:column;align-items:center;padding:30px;gap:24px}
+.diagram{max-width:1100px;width:100%}
+h1{text-align:center;color:#58a6ff;font-size:1.3em;margin-bottom:4px}
+.sub{text-align:center;color:#8b949e;font-size:.82em;margin-bottom:20px}
+
+.section{background:#161b22;border-radius:10px;overflow:hidden;margin-bottom:20px}
+.sh{padding:10px 18px;background:#1a2332;border-bottom:1px solid #30363d;font-weight:700;font-size:.9em;color:#f0f6fc}
+.sb{padding:14px 18px}
+
+.col3{display:flex;gap:14px;flex-wrap:wrap}
+.col{flex:1;min-width:200px;padding:12px;border-radius:8px;text-align:center}
+.col-cap{background:#0d1117;border:2px solid #bc8cff}
+.col-robot{background:#0d1117;border:2px solid #58a6ff}
+.col-sand{background:#0d1117;border:2px solid #3fb950}
+.col h4{font-size:.85em;margin-bottom:6px}
+
+/* Scenario cards */
+.scene-grid{display:flex;flex-direction:column;gap:14px}
+.scene{background:#0d1117;border-radius:8px;padding:14px;border-left:4px solid #30363d}
+.scene h4{font-size:.88em;margin-bottom:6px}
+.scene .desc{font-size:.78em;color:#8b949e;line-height:1.6}
+.scene .sol{font-size:.8em;margin-top:6px;font-weight:700}
+.scene.s1{border-left-color:#3fb950}
+.scene.s2{border-left-color:#d2991d}
+.scene.s3{border-left-color:#f85149}
+
+.callout{margin-top:10px;padding:8px 12px;border-radius:6px;font-size:.78em;line-height:1.5}
+.callout.info{background:#0d2847;border-left:3px solid #58a6ff}
+.callout.warn{background:#2d1a1a;border-left:3px solid #f85149}
+.callout.good{background:#14281a;border-left:3px solid #3fb950}
+
+code{background:#30363d;padding:1px 5px;border-radius:3px;font-size:.9em}
+
+.cross{color:#f85149;font-weight:700;font-size:1.1em;text-align:center}
+.vs{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center;margin:8px 0}
+
+table{width:100%;border-collapse:collapse;font-size:.78em;margin:8px 0}
+th,td{padding:6px 10px;text-align:center;border-bottom:1px solid #30363d}
+th{color:#8b949e}
+td.yep{color:#3fb950}
+td.nope{color:#f85149}
+td.part{color:#d2991d}
+</style></head>
+<body>
+<div class="diagram">
+
+<h1>四足 + 吹瓶盖 + 沙地，怎么办？</h1>
+<div class="sub">多物理场景的真实处理方式</div>
+
+<!-- ═══════════════════ The problem ═══════════════════ -->
+<div class="section">
+<div class="sh">一、先看看：三个场景各需要什么求解器</div>
+<div class="sb">
+<div class="col3">
+  <div class="col col-robot">
+    <h4 style="color:#58a6ff">🤖 四足/人形</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      关节树 + PD 控制<br>
+      陀螺仪/加速度计传感器<br>
+      广义坐标<br>
+    </div>
+    <div style="margin-top:8px;font-size:.8em;font-weight:700;color:#58a6ff">→ SolverMuJoCo</div>
+  </div>
+  <div class="col col-cap">
+    <h4 style="color:#bc8cff">💨 气流吹瓶盖</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      自由刚体满天飞<br>
+      外力（气动力）<br>
+      瓶盖间碰撞<br>
+      最大坐标<br>
+    </div>
+    <div style="margin-top:8px;font-size:.8em;font-weight:700;color:#d2991d">→ SolverXPBD</div>
+  </div>
+  <div class="col col-sand">
+    <h4 style="color:#3fb950">🏖 沙地</h4>
+    <div style="font-size:.78em;color:#8b949e;line-height:1.6">
+      颗粒材料<br>
+      粒子-网格映射<br>
+      弹塑性变形<br>
+      物质点法<br>
+    </div>
+    <div style="margin-top:8px;font-size:.8em;font-weight:700;color:#3fb950">→ SolverImplicitMPM</div>
+  </div>
+</div>
+
+<div class="cross" style="margin-top:10px">
+  MuJoCo ≠ XPBD ≠ MPM → 一个求解器搞不定三个
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ Reality check ═══════════════════ -->
+<div class="section">
+<div class="sh">二、现实中你真的需要三个吗？——先拆场景</div>
+<div class="sb">
+
+<div class="scene-grid">
+
+<div class="scene s1">
+  <h4>场景 A：P&G 瓶盖产线（air-parcel-solver 的真实场景）</h4>
+  <div class="desc">
+    气嘴阵列 → 吹瓶盖 → 瓶盖掉落到转盘上 → 转盘转动 → 合格盖分拣<br>
+    <b>四足/人形？</b> 没有。<b>沙地？</b> 没有。<br>
+    <b>转盘是什么？</b> 运动学刚体（你直接设转速，不受力影响）<br>
+    <b>瓶盖是什么？</b> 动态刚体，受气动力+重力+碰撞
+  </div>
+  <div class="sol" style="color:#3fb950">→ 只有一种物理：自由刚体 + 外力 + 运动学边界 → SolverXPBD 完美胜任</div>
+</div>
+
+<div class="scene s2">
+  <h4>场景 B：四足机器人在沙地上走</h4>
+  <div class="desc">
+    四足脚下是沙地 → 沙粒被踩变形，影响步态<br>
+    <b>瓶盖？</b> 没有。<b>气流？</b> 没有。<br>
+    <b>这确实需要两个求解器</b>：SolverMuJoCo（四足关节） + SolverImplicitMPM（沙地）
+  </div>
+  <div class="sol" style="color:#d2991d">→ 需要多求解器耦合。Newton example: mpm_anymal（已跑通）</div>
+</div>
+
+<div class="scene s3">
+  <h4>场景 C：四足 + 吹瓶盖 + 沙地（你假设的这个）</h4>
+  <div class="desc">
+    三个同时存在。<br>
+    目前没有任何一个求解器单独支持。<br>
+    三个不同求解器耦合 → 开放研究问题，没有现成方案。
+  </div>
+  <div class="sol" style="color:#f85149">→ 拆成多个独立仿真，或近似掉其中一个物理</div>
+</div>
+
+</div>
+
+<div class="callout info" style="margin-top:12px">
+  <b>真实工程里，绝大部分"看起来多物理"的场景其实不需要所有物理都精确</b>。<br>
+  比如 P&amp;G 产线：只有瓶盖是动态刚体，转盘是运动学的，气嘴是固定位置——</b>本质就一种物理：自由刚体 + 自定义外力</b>。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ How coupling works ═══════════════════ -->
+<div class="section">
+<div class="sh">三、如果真的需要两个求解器：Newton 怎么做</div>
+<div class="sb">
+
+<div style="text-align:center;margin-bottom:12px;font-size:.85em;color:#8b949e">
+  以 <code>mpm_anymal</code> 为例：四足（MuJoCo）+ 沙地（MPM），Newton 已经跑通了
+</div>
+
+<div style="display:flex;flex-direction:column;gap:6px;align-items:center">
+
+<div style="background:#0d1117;border:2px solid #30363d;border-radius:8px;padding:12px 18px;min-width:500px">
+  <div style="font-size:.85em;color:#f0f6fc;margin-bottom:8px;text-align:center">帧 N 的耦合循环</div>
+
+  <div style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin:6px 0">
+    <span style="background:#1a3a2a;padding:6px 12px;border-radius:6px;font-size:.78em;font-weight:700;color:#3fb950">MPM 颗粒状态</span>
+    <span style="color:#8b949e">→</span>
+    <span style="background:#2d1a1a;padding:6px 12px;border-radius:6px;font-size:.78em;font-weight:700;color:#f85149">颗粒对脚底的接触力</span>
+    <span style="color:#8b949e">→</span>
+    <span style="background:#0d2847;padding:6px 12px;border-radius:6px;font-size:.78em;font-weight:700;color:#58a6ff">作为外力传给 MuJoCo 求解器</span>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin:6px 0">
+    <span style="background:#0d2847;padding:6px 12px;border-radius:6px;font-size:.78em;font-weight:700;color:#58a6ff">MuJoCo 关节状态</span>
+    <span style="color:#8b949e">→</span>
+    <span style="background:#2d1a1a;padding:6px 12px;border-radius:6px;font-size:.78em;font-weight:700;color:#f85149">脚底位置传给 MPM</span>
+    <span style="color:#8b949e">→</span>
+    <span style="background:#1a3a2a;padding:6px 12px;border-radius:6px;font-size:.78em;font-weight:700;color:#3fb950">MPM 把脚底当移动边界</span>
+  </div>
+</div>
+
+<div style="font-size:1.2em;color:#8b949e">↓</div>
+
+<div style="font-size:.82em;color:#8b949e;max-width:550px;text-align:center">
+  <b>本质就是接力</b>：不是两个求解器同时写状态，而是 MPorM 算出接触力 → 当外力传给 MuJoCo → MuJoCo 积分四足关节 → 脚底位置回传给 MPM 当下次边界条件
+</div>
+
+</div>
+
+<div class="callout info" style="margin-top:12px">
+  <b>多求解器耦合 = 轮流跑 + 在接口处传力</b>。<br>
+  不是"两个求解器同时改同一个刚体"——那样冲突。而是"A 求解器输出力 → B 求解器消费力 → B 输出位移 → A 当下次边界"。<br>
+  <b>和你写气流传给 Newton 是完全一样的逻辑</b>——只不过你把气流换成了另一个求解器。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ Your actual scenario ═══════════════════ -->
+<div class="section">
+<div class="sh">四、你的实际场景：产线仿真的正确解法</div>
+<div class="sb">
+
+<table>
+  <tr><th>场景元素</th><th>物理类型</th><th>处理方式</th><th>求解器</th></tr>
+  <tr>
+    <td style="color:#d2991d;font-weight:700">气嘴</td>
+    <td>流体/空气</td>
+    <td>你的 Warp 内核算力</td>
+    <td style="color:#8b949e">(不是求解器)</td>
+  </tr>
+  <tr>
+    <td style="color:#bc8cff;font-weight:700">瓶盖</td>
+    <td>动态刚体</td>
+    <td>Newton 积分</td>
+    <td style="color:#d2991d;font-weight:700">SolverXPBD</td>
+  </tr>
+  <tr>
+    <td style="color:#58a6ff;font-weight:700">转盘/传送带</td>
+    <td>运动学刚体</td>
+    <td>你直接设位置/朝向</td>
+    <td style="color:#8b949e">(不参与求解)</td>
+  </tr>
+  <tr>
+    <td style="color:#f85149;font-weight:700">机械臂（如有）</td>
+    <td>铰接刚体</td>
+    <td>如需要则加 MuJoCo</td>
+    <td style="color:#f85149;font-weight:700">SolverMuJoCo (耦合)</td>
+  </tr>
+  <tr>
+    <td style="color:#3fb950;font-weight:700">沙地（如有）</td>
+    <td>颗粒</td>
+    <td>如需要则加 MPM</td>
+    <td style="color:#3fb950;font-weight:700">SolverImplicitMPM (耦合)</td>
+  </tr>
+</table>
+
+<div class="callout good" style="margin-top:12px">
+  <b>核心结论</b>：P&amp;G 产线场景 <b>只需要一个求解器 SolverXPBD</b>。<br>
+  气嘴是外力（你自己算），转盘是运动学的（你直接设），瓶盖是自由刚体（Newton XPBD 解）。<br>
+  "看起来有三个物理，实际只有一种需要求解器"——这是物理仿真里最常见的认知矫正。
+</div>
+
+</div></div>
+
+<!-- ═══════════════════ quick summary ═══════════════════ -->
+<div class="section">
+<div class="sh">五、如果真的需要多求解器：三个原则</div>
+<div class="sb">
+
+<div class="col3">
+  <div class="col" style="background:#0d1117;padding:12px;border-radius:8px">
+    <div style="font-size:1.5em;margin-bottom:6px">①</div>
+    <div style="font-size:.82em;color:#e1e4e8;font-weight:700">先问：真的需要吗？</div>
+    <div style="font-size:.75em;color:#8b949e;margin-top:4px">运动学刚体不需要求解器。<br>外力不需要求解器。<br>大多数"多物理"其实是单物理+外力。</div>
+  </div>
+  <div class="col" style="background:#0d1117;padding:12px;border-radius:8px">
+    <div style="font-size:1.5em;margin-bottom:6px">②</div>
+    <div style="font-size:.82em;color:#e1e4e8;font-weight:700">选主导的</div>
+    <div style="font-size:.75em;color:#8b949e;margin-top:4px">哪个物理最核心、不能近似？<br>用它选求解器。<br>其他的近似或当外力处理。</div>
+  </div>
+  <div class="col" style="background:#0d1117;padding:12px;border-radius:8px">
+    <div style="font-size:1.5em;margin-bottom:6px">③</div>
+    <div style="font-size:.82em;color:#e1e4e8;font-weight:700">真需要就耦合</div>
+    <div style="font-size:.75em;color:#8b949e;margin-top:4px">A 求解器输出力 → B 求解器消费。<br>和你写气流传 Newton 完全一样。<br>参考 mpm_anymal 例子。</div>
+  </div>
+</div>
+
+</div></div>
+
+</div>
+</body></html>
