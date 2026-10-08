@@ -1,16 +1,15 @@
 """
-02 – Matrix Operations
+02 – 矩阵操作
 ======================
-Warp provides mat22, mat33, and mat44 types with the arithmetic you'd expect
-(multiply, inverse, transpose, determinant, etc.).  This example shows how to
-do linear algebra inside GPU kernels.
+Warp 提供 mat22、mat33、mat44 等矩阵类型，并支持常见矩阵运算：
+乘法、逆矩阵、转置、行列式等。本示例展示如何在 GPU 内核中做线性代数。
 
-Concepts covered:
-  - wp.mat33 construction and arithmetic
-  - Matrix–vector multiplication
-  - Transpose and inverse
-  - Building a 4×4 transform from TRS (translate / rotate / scale)
-  - wp.transform, wp.transform_point, wp.transform_vector
+涵盖的概念：
+  - wp.mat33 的构造和运算
+  - 矩阵-向量乘法
+  - 转置和逆矩阵
+  - 从 TRS（平移 / 旋转 / 缩放）构建 4x4 变换
+  - wp.transform、wp.transform_point、wp.transform_vector
 """
 
 import numpy as np
@@ -20,7 +19,7 @@ wp.init()
 
 
 # ---------------------------------------------------------------------------
-# Kernel 1 – mat33 × vec3 (matrix–vector multiply per thread)
+# 内核 1：mat33 × vec3（每个线程做一次矩阵-向量乘法）
 # ---------------------------------------------------------------------------
 @wp.kernel
 def mat33_mul_vec3(
@@ -28,12 +27,12 @@ def mat33_mul_vec3(
     vectors:  wp.array(dtype=wp.vec3),
     result:   wp.array(dtype=wp.vec3),
 ):
-    i = wp.tid()
+    i = wp.tid()  # 当前线程编号
     result[i] = matrices[i] * vectors[i]
 
 
 # ---------------------------------------------------------------------------
-# Kernel 2 – compute the transpose of each mat33
+# 内核 2：计算每个 mat33 的转置
 # ---------------------------------------------------------------------------
 @wp.kernel
 def mat33_transpose(
@@ -41,11 +40,12 @@ def mat33_transpose(
     transposed: wp.array(dtype=wp.mat33),
 ):
     i = wp.tid()
+    # 转置：矩阵行列互换
     transposed[i] = wp.transpose(mats[i])
 
 
 # ---------------------------------------------------------------------------
-# Kernel 3 – apply a wp.transform (pos + quat) to a point
+# 内核 3：把 wp.transform（位置 + 四元数）应用到点上
 # ---------------------------------------------------------------------------
 @wp.kernel
 def apply_transform(
@@ -54,22 +54,25 @@ def apply_transform(
     out:        wp.array(dtype=wp.vec3),
 ):
     i = wp.tid()
+    # transform_point 会对点应用旋转和平移
     out[i] = wp.transform_point(transforms[i], points[i])
 
 
 def main():
+    # 优先使用 CUDA，不可用时回退到 CPU
     device = "cuda" if wp.is_cuda_available() else "cpu"
     print(f"Running on device: {device}\n")
 
-    # --- Kernel 1: mat33 × vec3 ---
-    # Use identity matrices so result == input vectors
+    # --- 内核 1：mat33 × vec3 ---
+    # 使用单位矩阵，因此结果应等于输入向量
     eye = np.eye(3, dtype=np.float32)
     n = 4
-    mats_np = np.stack([eye] * n)            # shape (n, 3, 3)
+    mats_np = np.stack([eye] * n)            # 形状为 (n, 3, 3)
     vecs_np = np.array(
         [[1, 2, 3], [4, 5, 6], [7, 8, 9], [0, -1, 2]], dtype=np.float32
     )
 
+    # NumPy 数组拷贝到 Warp 设备数组
     matrices = wp.array(mats_np, dtype=wp.mat33, device=device)
     vectors  = wp.array(vecs_np, dtype=wp.vec3,  device=device)
     result   = wp.zeros(n, dtype=wp.vec3, device=device)
@@ -82,8 +85,8 @@ def main():
         print(f"  {np.round(v, 4)}")
     assert np.allclose(result.numpy(), vecs_np, atol=1e-5)
 
-    # --- Kernel 2: transpose ---
-    # A non-symmetric matrix and its transpose
+    # --- 内核 2：矩阵转置 ---
+    # 使用一个非对称矩阵，方便观察转置效果
     a_np = np.array([[1, 2, 3],
                      [4, 5, 6],
                      [7, 8, 9]], dtype=np.float32)
@@ -99,8 +102,8 @@ def main():
     print(t)
     assert np.allclose(t, a_np.T, atol=1e-5)
 
-    # --- Kernel 3: wp.transform (translation + rotation) ---
-    # Translate by (1, 2, 3), identity rotation
+    # --- 内核 3：wp.transform（平移 + 旋转）---
+    # 平移 (1, 2, 3)，旋转使用单位四元数，即不旋转
     p = wp.vec3(1.0, 2.0, 3.0)
     q = wp.quat_identity()
     tf = wp.transform(p, q)
@@ -115,6 +118,7 @@ def main():
     wp.launch(apply_transform, dim=m, inputs=[transforms, pts, out],
               device=device)
 
+    # 因为没有旋转，所以预期结果就是每个点加上平移量
     expected = pts_np + np.array([1.0, 2.0, 3.0])
     print("\nTranslated points (translate by [1,2,3]):")
     for i, v in enumerate(out.numpy()):
